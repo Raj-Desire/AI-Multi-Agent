@@ -24,6 +24,7 @@ import {
   ChevronLeft,
   Bot,
   Users,
+  User,
   Clock,
   CheckCircle2,
   PhoneCall,
@@ -493,6 +494,15 @@ export function CampaignsView({ onEditorDirtyChange }: CampaignsViewProps) {
                       <Bot className="w-3.5 h-3.5 text-[var(--color-primary)]" />
                       {cmp.calling_config.agent_id}
                     </span>
+                    {cmp.created_by_name && (
+                      <>
+                        <span className="opacity-30">•</span>
+                        <span className="flex items-center gap-1" title={`Created by ${cmp.created_by_name}`}>
+                          <User className="w-3.5 h-3.5 text-[var(--color-primary)]" />
+                          Created by <span className="font-medium text-[var(--color-heading)]">{cmp.created_by_name}</span>
+                        </span>
+                      </>
+                    )}
                     <span className="opacity-30">•</span>
                     <span className="flex items-center gap-1 font-mono">
                       <PhoneCall className="w-3.5 h-3.5 text-[var(--color-primary)]" />

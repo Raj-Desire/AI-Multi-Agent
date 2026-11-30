@@ -548,6 +548,11 @@ export function CampaignDetailView({
                 </span>
               )}
             </div>
+            {campaign.created_by_name && (
+              <p className="text-xs text-[var(--color-muted)] mt-1">
+                Created by <span className="font-medium text-[var(--color-heading)]">{campaign.created_by_name}</span>
+              </p>
+            )}
             {campaign.description && (
               <p className="text-xs text-[var(--color-muted)] mt-1">{campaign.description}</p>
             )}

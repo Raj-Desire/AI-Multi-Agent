@@ -1,6 +1,7 @@
 from datetime import datetime
 from typing import Optional, Dict, Any, List
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from app.core.display_name import display_name
 from app.models.campaign import (
     CampaignStatus,
     CampaignMemberStatus,
@@ -66,7 +67,15 @@ class CampaignResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     created_by: Optional[str] = None
+    created_by_user_id: Optional[str] = None
+    created_by_name: Optional[str] = None   # shown in the portal: the part of the creator's email before the "@"
     updated_by: Optional[str] = None
+
+    @model_validator(mode="after")
+    def _fill_created_by_name(self):
+        if not self.created_by_name and self.created_by:
+            self.created_by_name = display_name(self.created_by)
+        return self
 
 
 class CampaignPaginationResponse(BaseModel):

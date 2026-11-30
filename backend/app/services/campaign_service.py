@@ -299,6 +299,7 @@ class CampaignService:
             created_at=now,
             updated_at=now,
             created_by=ctx.email or ctx.user_id,
+            created_by_user_id=ctx.user_id,
             updated_by=ctx.email or ctx.user_id
         )
 

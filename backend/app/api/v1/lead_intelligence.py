@@ -11,6 +11,7 @@ from app.schemas.lead_intelligence import (
     LeadOutcomeDistributionResponse,
     CampaignLeadStat,
     AgentLeadStat,
+    UserLeadStat,
     LeadListPaginationResponse,
     CallbackListPaginationResponse,
     LeadDetailResponse,
@@ -139,6 +140,27 @@ async def get_agent_performance(
     Returns 'Leads by AI Voice Agent' performance.
     """
     res = await lead_svc.get_agent_performance(
+        ctx=ctx,
+        date_range=date_range,
+        custom_start=custom_start,
+        custom_end=custom_end
+    )
+    return ApiResponse.ok(res)
+
+
+@router.get("/users", response_model=ApiResponse[List[UserLeadStat]])
+async def get_user_performance(
+    date_range: Optional[str] = Query("all", description="Preset: all, today, yesterday, 7d, 30d, this_month, last_month, custom"),
+    custom_start: Optional[str] = Query(None, description="ISO timestamp for custom start date"),
+    custom_end: Optional[str] = Query(None, description="ISO timestamp for custom end date"),
+    ctx: TenantContext = Depends(get_tenant_context),
+    lead_svc: LeadIntelligenceService = Depends(get_lead_service)
+):
+    """
+    Returns 'Calls by User': how many calls each user of the organization made and the leads they produced.
+    Every user of the organization can see every other user's numbers; other organizations are never included.
+    """
+    res = await lead_svc.get_user_performance(
         ctx=ctx,
         date_range=date_range,
         custom_start=custom_start,

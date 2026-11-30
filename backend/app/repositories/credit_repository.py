@@ -132,9 +132,12 @@ class CreditRepository:
                         _CREDIT_CACHE[organization_id] = (obj, time.time())
                         return obj
                     except Exception as err:
+                        # The database is configured but the write failed: surface it. Recording the deduction only
+                        # in this process's memory would lose it on restart and hide it from other workers.
                         print(f"[CreditRepository] Fallback deduction error: {err}")
+                        raise RuntimeError(f"Credit deduction could not be saved for organization {organization_id}") from err
 
-            # Memory fallback
+            # Memory fallback (no database configured, e.g. local development and tests)
             if organization_id not in self._memory_credits:
                 self._memory_credits[organization_id] = OrgCredits(
                     id=doc_id,

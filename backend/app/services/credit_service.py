@@ -9,8 +9,6 @@ from app.repositories.credit_repository import CreditRepository
 from app.repositories.agent_repository import AgentRepository
 from app.repositories.campaign_repository import CampaignRepository
 from app.services.cost_calculator import CostCalculatorService
-from app.models.voice_credentials import VoiceCredentialsMissing
-from app.voice_stack.resolver import resolve_voice_profile
 
 logger = logging.getLogger(__name__)
 
@@ -31,26 +29,8 @@ class CreditService:
         """
         creds = await self.repo.get_or_create_org_credits(organization_id)
 
-        # Organizations on their own voice keys pay the vendor directly and are not charged credits.
-        # Missing/invalid keys or any lookup error never grants this exemption.
-        try:
-            profile = await resolve_voice_profile(organization_id, require_tts=False)
-            if profile.source == "own":
-                return {
-                    "allowed": True,
-                    "warning": False,
-                    "remaining_minutes": creds.remaining_minutes,
-                    "remaining_seconds": creds.remaining_credits_seconds,
-                    "is_credit_enforced": False,
-                    "credit_exhausted_action": creds.credit_exhausted_action,
-                    "status": creds.status,
-                    "reason": "Organization uses its own voice keys"
-                }
-        except VoiceCredentialsMissing:
-            pass
-        except Exception as exc:
-            logger.warning("credit pre-check: voice profile lookup failed (%s)", type(exc).__name__)
-
+        # Credits are the platform's billing unit: every organization is charged for every call, whichever voice
+        # keys it runs on. The keys only decide who pays the vendor, never whether credits are consumed.
         if not creds.is_credit_enforced:
             return {
                 "allowed": True,
@@ -130,7 +110,11 @@ class CreditService:
         """
         Post-call hook: Deducts talk time atomically and writes an itemized usage_ledger entry.
         """
-        org_id = call.organization_id or "default"
+        org_id = (call.organization_id or "").strip()
+        if not org_id:
+            # Never fall back to a shared bucket: that would charge (or credit) an unrelated organization.
+            logger.error("[CreditService] Call %s has no organization; no credits deducted and no ledger entry written", call.id)
+            return
         duration_sec = max(0, call.duration or 0)
 
         # 1. Compute itemized telemetry tokens and costs
@@ -140,14 +124,10 @@ class CreditService:
         total_tokens = cost_metrics.get("total_tokens", 0)
         estimated_cost = cost_metrics.get("total_cost", 0.0)
 
-        # 2. Atomic deduction. Calls on the organization's own voice keys are costed for reporting only:
-        # the vendor cost is theirs, so no credits are consumed.
-        if getattr(call, "billed_to", None) == "org_own_key":
-            duration_sec_charged = 0
-            updated_creds = await self.repo.get_or_create_org_credits(org_id)
-        else:
-            duration_sec_charged = duration_sec
-            updated_creds = await self.repo.atomic_deduct_seconds(org_id, duration_sec)
+        # 2. Atomic deduction from this organization's balance only. Always charged, regardless of which voice keys
+        # were used (billed_to is kept on the call and ledger for cost reporting only).
+        duration_sec_charged = duration_sec
+        updated_creds = await self.repo.atomic_deduct_seconds(org_id, duration_sec)
 
         # 3. Write Ledger Entry
         now = datetime.now(timezone.utc)

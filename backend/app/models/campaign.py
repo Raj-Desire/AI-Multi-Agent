@@ -120,6 +120,7 @@ class Campaign(BaseModel):
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     created_by: Optional[str] = None
+    created_by_user_id: Optional[str] = None   # the creating user's id; the dialer places this campaign's calls as that user
     updated_by: Optional[str] = None
 
 

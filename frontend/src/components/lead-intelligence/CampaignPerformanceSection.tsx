@@ -161,7 +161,14 @@ export function CampaignPerformanceSection({
                   >
                     <td className="py-2.5 px-3 font-medium text-[var(--color-heading)]">
                       <div className="flex items-center gap-2">
-                        <span className="truncate max-w-[200px]">{cmp.campaign_name}</span>
+                        <span className="flex flex-col min-w-0">
+                          <span className="truncate max-w-[200px]">{cmp.campaign_name}</span>
+                          {cmp.created_by_name && (
+                            <span className="text-[10px] font-normal text-[var(--color-muted)] truncate max-w-[200px]">
+                              by {cmp.created_by_name}
+                            </span>
+                          )}
+                        </span>
                         {isSelected && (
                           <span className="text-[10px] bg-[var(--color-primary)] text-[var(--color-on-primary,white)] px-1.5 py-0.2 rounded font-semibold shrink-0">
                             Active Filter

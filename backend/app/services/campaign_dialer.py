@@ -594,7 +594,8 @@ class CampaignDialerEngine:
             # 4. Initiate Call via Existing Call Engine
             ctx = TenantContext(
                 organization_id=campaign.organization_id,
-                user_id=campaign.created_by or "system_dialer",
+                # Calls are placed as the campaign's creator, so every call is attributed to the user who made the campaign
+                user_id=campaign.created_by_user_id or campaign.created_by or "system_dialer",
                 email=campaign.created_by or "dialer@platform.internal",
                 role="admin",
                 org_name="Voice Workspace"

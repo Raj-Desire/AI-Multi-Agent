@@ -98,9 +98,16 @@ async def list_campaigns(
         sort_order=sort_order
     )
     total_pages = max(1, math.ceil(total / page_size))
+    # Older campaigns may store a user id instead of an email: resolve those within this organization only
+    from app.services.user_names import org_user_name_index
+    from app.core.display_name import resolve_user_name
+    name_index = await org_user_name_index(ctx.organization_id)
+    responses = [CampaignResponse.model_validate(c) for c in items]
+    for r in responses:
+        r.created_by_name = resolve_user_name(r.created_by_user_id or r.created_by, name_index)
     return ApiResponse.ok(
         CampaignPaginationResponse(
-            items=[CampaignResponse.model_validate(c) for c in items],
+            items=responses,
             total=total,
             page=page,
             page_size=page_size,

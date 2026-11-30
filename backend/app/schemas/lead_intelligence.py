@@ -60,6 +60,7 @@ class LeadOutcomeDistributionResponse(BaseModel):
 class CampaignLeadStat(BaseModel):
     campaign_id: str
     campaign_name: str
+    created_by_name: Optional[str] = None
     status: str = "active"
     total_leads: int = 0
     interested: int = 0
@@ -75,6 +76,19 @@ class AgentLeadStat(BaseModel):
     agent_id: str
     agent_name: str
     total_calls: int = 0
+    interested_leads: int = 0
+    callback_leads: int = 0
+    avg_lead_score: float = 0.0
+
+
+class UserLeadStat(BaseModel):
+    """What one user of the organization did: calls placed, talk time, campaigns run and the leads they produced."""
+    user_id: str
+    user_name: str                      # the part of the user's email before the "@"
+    total_calls: int = 0
+    connected_calls: int = 0
+    total_talk_seconds: int = 0
+    campaigns_count: int = 0
     interested_leads: int = 0
     callback_leads: int = 0
     avg_lead_score: float = 0.0

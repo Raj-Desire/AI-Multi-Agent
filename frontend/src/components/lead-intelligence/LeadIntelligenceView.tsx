@@ -10,6 +10,7 @@ import {
   LeadOutcomeDistributionResponse,
   CampaignLeadStat,
   AgentLeadStat,
+  UserLeadStat,
   LeadListItem,
   LeadListPaginationResponse,
   CallbackListItem,
@@ -22,6 +23,7 @@ import { LeadTrendsChart } from "./LeadTrendsChart";
 import { LeadOutcomeDistribution } from "./LeadOutcomeDistribution";
 import { CampaignPerformanceSection } from "./CampaignPerformanceSection";
 import { AgentPerformanceSection } from "./AgentPerformanceSection";
+import { UserPerformanceSection } from "./UserPerformanceSection";
 import { LeadTable } from "./LeadTable";
 import { CalendarView } from "./CalendarView";
 import { CallbackRequestsView } from "./CallbackRequestsView";
@@ -85,6 +87,7 @@ export function LeadIntelligenceView() {
   const [distribution, setDistribution] = useState<LeadOutcomeDistributionResponse | null>(null);
   const [campaigns, setCampaigns] = useState<CampaignLeadStat[]>([]);
   const [agents, setAgents] = useState<AgentLeadStat[]>([]);
+  const [userStats, setUserStats] = useState<UserLeadStat[]>([]);
 
   // Leads Table State
   const [leads, setLeads] = useState<LeadListItem[]>([]);
@@ -188,6 +191,7 @@ export function LeadIntelligenceView() {
       const sumUrl = `/lead-intelligence/summary${queryStr}`;
       const cmpUrl = `/lead-intelligence/campaigns${queryStr}`;
       const agUrl = `/lead-intelligence/agents${queryStr}`;
+      const usrUrl = `/lead-intelligence/users${queryStr}`;
       const rulesUrl = "/lead-intelligence/qualification-rules";
       // Show cached KPIs instantly on revisit; fresh data replaces them as soon as it arrives
       if (hasCached(k(sumUrl))) setIsLoadingSummary(false);
@@ -196,6 +200,7 @@ export function LeadIntelligenceView() {
         fetchWithCache<LeadKPISummary>(k(sumUrl), () => fetchApi<LeadKPISummary>(sumUrl).catch(() => null), (d) => setSummary(d)),
         fetchWithCache<CampaignLeadStat[]>(k(cmpUrl), () => fetchApi<CampaignLeadStat[]>(cmpUrl).catch(() => null), (d) => Array.isArray(d) && setCampaigns(d)),
         fetchWithCache<AgentLeadStat[]>(k(agUrl), () => fetchApi<AgentLeadStat[]>(agUrl).catch(() => null), (d) => Array.isArray(d) && setAgents(d)),
+        fetchWithCache<UserLeadStat[]>(k(usrUrl), () => fetchApi<UserLeadStat[]>(usrUrl).catch(() => null), (d) => Array.isArray(d) && setUserStats(d)),
         fetchWithCache<any>(k(rulesUrl), () => fetchApi<any>(rulesUrl).catch(() => null), (d) => setQualificationRules(d)),
       ]);
     } catch (err) {
@@ -845,6 +850,9 @@ export function LeadIntelligenceView() {
             selectedCampaignId={filters.campaignId}
             onSelectCampaign={handleSelectCampaign}
           />
+
+          {/* Calls by User: how many calls each person in the organization made */}
+          <UserPerformanceSection users={userStats} isLoading={isLoadingSummary} />
         </div>
       )}
 

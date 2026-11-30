@@ -23,6 +23,7 @@ from app.schemas.lead_intelligence import (
     LeadOutcomeDistributionResponse,
     CampaignLeadStat,
     AgentLeadStat,
+    UserLeadStat,
     LeadListItem,
     LeadListPaginationResponse,
     CallbackListItem,
@@ -1006,13 +1007,20 @@ class LeadIntelligenceService:
             else:
                 entry["no_answer"] += 1
 
+        from app.services.user_names import org_user_name_index
+        from app.core.display_name import resolve_user_name
+        name_index = await org_user_name_index(ctx.organization_id)
+
         result: List[CampaignLeadStat] = []
         for cid, data in stats_map.items():
             if data["total_calls"] > 0 or data["total_leads"] > 0:
                 conv_rate = round((data["total_leads"] / data["total_calls"]) * 100, 1) if data["total_calls"] > 0 else 0.0
+                cmp_obj = campaigns_dict.get(cid)
+                creator = (getattr(cmp_obj, "created_by_user_id", None) or getattr(cmp_obj, "created_by", None)) if cmp_obj else None
                 result.append(CampaignLeadStat(
                     campaign_id=cid,
                     campaign_name=data["name"],
+                    created_by_name=resolve_user_name(creator, name_index) if creator else None,
                     status=data["status"],
                     total_leads=data["total_leads"],
                     interested=data["interested"],
@@ -1108,6 +1116,94 @@ class LeadIntelligenceService:
                 ))
 
         result.sort(key=lambda x: x.interested_leads, reverse=True)
+        return result
+
+    # -------------------------------------------------------------
+    # 5b. Calls and leads per user of the organization
+    # -------------------------------------------------------------
+    async def get_user_performance(
+        self,
+        ctx: TenantContext,
+        date_range: Optional[str] = "all",
+        custom_start: Optional[str] = None,
+        custom_end: Optional[str] = None
+    ) -> List[UserLeadStat]:
+        """How many calls each user of THIS organization made, with the leads those calls produced."""
+        from app.repositories.user_repository import UserRepository
+        from app.core.display_name import display_name
+
+        calls, _, _ = await self._get_all_org_data(ctx)
+        start_dt, end_dt, _, _, _, _ = parse_date_range(date_range, custom_start, custom_end)
+        rules = await self.get_qualification_rules(ctx)
+
+        # Only this organization's users: a call's user id (or the email an older call stored) maps to one real user.
+        try:
+            org_users = [u for u in await UserRepository.list_users(organization_id=ctx.organization_id)
+                         if u.get("organization_id") == ctx.organization_id]
+        except Exception:
+            org_users = []
+        id_by_key: Dict[str, str] = {}
+        name_by_id: Dict[str, str] = {}
+        for u in org_users:
+            uid = str(u.get("id") or "")
+            if not uid:
+                continue
+            email = (u.get("email") or "").strip()
+            id_by_key[uid] = uid
+            if email:
+                id_by_key[email.lower()] = uid
+            name_by_id[uid] = display_name(email or uid)
+
+        users_map: Dict[str, Dict[str, Any]] = {}
+        for c in calls:
+            cdt = self._get_call_created_at(c)
+            if not (start_dt <= cdt <= end_dt):
+                continue
+
+            raw = (c.user_id or "").strip()
+            uid = id_by_key.get(raw) or id_by_key.get(raw.lower()) or raw or "system"
+            entry = users_map.setdefault(uid, {
+                "name": name_by_id.get(uid) or display_name(raw or "system"),
+                "total_calls": 0, "connected": 0, "talk": 0, "campaigns": set(),
+                "interested": 0, "callbacks": 0, "total_score": 0, "scored_calls": 0,
+            })
+            entry["total_calls"] += 1
+            duration = max(0, c.duration or 0)
+            if duration > 0:
+                entry["connected"] += 1
+                entry["talk"] += duration
+            if c.campaign_id:
+                entry["campaigns"].add(c.campaign_id)
+
+            sc = c.lead_score or (c.analytics.get("lead_score") if c.analytics else None)
+            outcome = bucket_for_call(
+                c, score=sc,
+                qualification_threshold=rules.qualification_threshold,
+                warm_threshold=rules.warm_threshold,
+            )
+            if outcome in ["Interested", "Highly Interested", "Warm Interested", "Qualified", "Converted", "Information Requested"]:
+                entry["interested"] += 1
+            if outcome == "Callback Requested":
+                entry["callbacks"] += 1
+            if (sc or 0) > 0:
+                entry["total_score"] += sc
+                entry["scored_calls"] += 1
+
+        result = [
+            UserLeadStat(
+                user_id=uid,
+                user_name=d["name"],
+                total_calls=d["total_calls"],
+                connected_calls=d["connected"],
+                total_talk_seconds=d["talk"],
+                campaigns_count=len(d["campaigns"]),
+                interested_leads=d["interested"],
+                callback_leads=d["callbacks"],
+                avg_lead_score=round(d["total_score"] / d["scored_calls"], 1) if d["scored_calls"] else 0.0,
+            )
+            for uid, d in users_map.items() if d["total_calls"] > 0
+        ]
+        result.sort(key=lambda x: (x.total_calls, x.interested_leads), reverse=True)
         return result
 
     # -------------------------------------------------------------

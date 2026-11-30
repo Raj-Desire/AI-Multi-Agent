@@ -930,6 +930,9 @@ export interface Campaign {
   created_at: string;
   updated_at: string;
   created_by?: string | null;
+  created_by_user_id?: string | null;
+  /** The creator's name as shown in the portal: the part of their email before the "@" */
+  created_by_name?: string | null;
   updated_by?: string | null;
 }
 
@@ -1063,6 +1066,7 @@ export interface LeadOutcomeDistributionResponse {
 export interface CampaignLeadStat {
   campaign_id: string;
   campaign_name: string;
+  created_by_name?: string | null;
   status: string;
   total_leads: number;
   interested: number;
@@ -1078,6 +1082,19 @@ export interface AgentLeadStat {
   agent_id: string;
   agent_name: string;
   total_calls: number;
+  interested_leads: number;
+  callback_leads: number;
+  avg_lead_score: number;
+}
+
+/** What one user of the organization did: calls placed, talk time, campaigns run and the leads they produced. */
+export interface UserLeadStat {
+  user_id: string;
+  user_name: string;
+  total_calls: number;
+  connected_calls: number;
+  total_talk_seconds: number;
+  campaigns_count: number;
   interested_leads: number;
   callback_leads: number;
   avg_lead_score: number;
