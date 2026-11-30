@@ -95,9 +95,13 @@ def build_speak_provider(
             endpoint = own_cartesia_endpoint(profile.tts_key)
         return DeepgramSpeakConfig(provider=speak_provider, endpoint=endpoint)
 
-    voice_version = _attr("version", "v2") or ("v2" if "flux" in voice_model else "v1")
-    # Aura v1 models do NOT support the 'speed' parameter and return HTTP 400 'Requested model does not support the speed parameter'
-    supports_speed = voice_version == "v2" or "flux" in voice_model
+    # Only Flux voices take a version. A saved "v2" (the config default) sent with an Aura voice is refused by the
+    # voice service ("not a Flux model, but Flux was selected"), so Aura voices send no version at all.
+    is_flux = voice_model.startswith("flux")
+    saved_version = _attr("version", "v2") or ("v2" if is_flux else "v1")
+    voice_version = saved_version if is_flux or saved_version != "v2" else None
+    # Aura models do NOT support the 'speed' parameter and return HTTP 400 'Requested model does not support the speed parameter'
+    supports_speed = is_flux
     configured_speed = float(_attr("speed", 1.0) or 1.0)
     return DeepgramSpeakConfig(
         provider=DeepgramSpeakProvider(
