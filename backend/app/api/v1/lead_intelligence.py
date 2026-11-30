@@ -41,6 +41,7 @@ async def get_summary_kpis(
     custom_end: Optional[str] = Query(None, description="ISO timestamp for custom end date"),
     campaign_id: Optional[str] = Query(None, description="Filter by campaign ID or 'all'"),
     agent_id: Optional[str] = Query(None, description="Filter by AI voice agent ID or 'all'"),
+    called_by: Optional[str] = Query(None, description="Filter by the user who placed the calls (user id) or 'all'"),
     ctx: TenantContext = Depends(get_tenant_context),
     lead_svc: LeadIntelligenceService = Depends(get_lead_service)
 ):
@@ -53,7 +54,8 @@ async def get_summary_kpis(
         custom_start=custom_start,
         custom_end=custom_end,
         campaign_id=campaign_id,
-        agent_id=agent_id
+        agent_id=agent_id,
+        called_by=called_by
     )
     return ApiResponse.ok(res)
 
@@ -66,6 +68,7 @@ async def get_lead_trends(
     custom_end: Optional[str] = Query(None, description="ISO timestamp for custom end date"),
     campaign_id: Optional[str] = Query(None, description="Filter by campaign ID or 'all'"),
     agent_id: Optional[str] = Query(None, description="Filter by AI voice agent ID or 'all'"),
+    called_by: Optional[str] = Query(None, description="Filter by the user who placed the calls (user id) or 'all'"),
     ctx: TenantContext = Depends(get_tenant_context),
     lead_svc: LeadIntelligenceService = Depends(get_lead_service)
 ):
@@ -79,7 +82,8 @@ async def get_lead_trends(
         custom_start=custom_start,
         custom_end=custom_end,
         campaign_id=campaign_id,
-        agent_id=agent_id
+        agent_id=agent_id,
+        called_by=called_by
     )
     return ApiResponse.ok(res)
 
@@ -91,6 +95,7 @@ async def get_outcome_distribution(
     custom_end: Optional[str] = Query(None, description="ISO timestamp for custom end date"),
     campaign_id: Optional[str] = Query(None, description="Filter by campaign ID or 'all'"),
     agent_id: Optional[str] = Query(None, description="Filter by AI voice agent ID or 'all'"),
+    called_by: Optional[str] = Query(None, description="Filter by the user who placed the calls (user id) or 'all'"),
     ctx: TenantContext = Depends(get_tenant_context),
     lead_svc: LeadIntelligenceService = Depends(get_lead_service)
 ):
@@ -103,7 +108,8 @@ async def get_outcome_distribution(
         custom_start=custom_start,
         custom_end=custom_end,
         campaign_id=campaign_id,
-        agent_id=agent_id
+        agent_id=agent_id,
+        called_by=called_by
     )
     return ApiResponse.ok(res)
 
@@ -182,6 +188,7 @@ async def list_leads(
     min_score: Optional[int] = Query(None, ge=0, le=100, description="Minimum lead score"),
     max_score: Optional[int] = Query(None, ge=0, le=100, description="Maximum lead score"),
     agent_id: Optional[str] = Query(None, description="Filter by AI agent"),
+    called_by: Optional[str] = Query(None, description="Filter by the user who placed the call (user id) or 'all'"),
     prospect_status: Optional[str] = Query(None, description="Filter by prospect CRM status"),
     follow_up: Optional[str] = Query(None, description="Filter: needs_follow_up, scheduled, none"),
     only_high_value: bool = Query(True, description="Whether to default to valuable outcomes"),
@@ -216,7 +223,8 @@ async def list_leads(
         page_size=page_size,
         sort_by=sort_by,
         sort_order=sort_order,
-        group_by=group_by
+        group_by=group_by,
+        called_by=called_by
     )
     return ApiResponse.ok(res)
 
@@ -337,6 +345,7 @@ async def export_leads_csv(
     min_score: Optional[int] = Query(None),
     max_score: Optional[int] = Query(None),
     agent_id: Optional[str] = Query(None),
+    called_by: Optional[str] = Query(None),
     prospect_status: Optional[str] = Query(None),
     follow_up: Optional[str] = Query(None),
     only_high_value: Optional[bool] = Query(None),
@@ -361,7 +370,8 @@ async def export_leads_csv(
         agent_id=agent_id,
         prospect_status=prospect_status,
         follow_up=follow_up,
-        only_high_value=only_high_value
+        only_high_value=only_high_value,
+        called_by=called_by
     )
     await log_action(request, ctx, "exported lead intelligence report (CSV)")
     filename = f"lead_intelligence_export_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}.csv"

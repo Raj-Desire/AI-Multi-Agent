@@ -297,8 +297,15 @@ class AgentRuntimeBuilder:
         # 5. Combined Agent Config with Greeting (Resolved for dynamic variables)
         resolved_greeting = None
         if config.greeting and config.greeting.strip():
+            greeting_text = config.greeting.strip()
+            # An agent set to speak the contact's name says it even when the greeting has no placeholder for it
+            if getattr(config, "speak_contact_name", None) is True and getattr(config, "contact_name_placement", "auto") != "placeholder":
+                from app.agents.contact_name import personalize_greeting
+                pdata = getattr(config, "_prospect_data", None)
+                name = (pdata.get("name") if isinstance(pdata, dict) else "") or ""
+                greeting_text = personalize_greeting(greeting_text, name)
             resolved_greeting = VoicePromptBuilder.resolve_dynamic_variables(
-                config.greeting.strip(),
+                greeting_text,
                 config=config,
                 business_profile=business_profile
             )

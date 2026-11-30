@@ -24,7 +24,7 @@ from app.voice_stack.resolver import resolve_voice_profile
 from app.providers.deepgram.configuration import DeepgramAgentContext
 from app.voice.session import CallSession, active_sessions
 from app.voice.language_follow import LanguageFollower
-from app.voice.duration_policy import billing_elapsed, effective_limit, limit_action, limit_deadline
+from app.voice.duration_policy import billing_elapsed, closing_text_for_limit, effective_limit, limit_action, limit_deadline
 from app.voice.call_ending import (
     closing_audio_expected_seconds, closing_audio_heard_s, closing_hard_stop, goodbye_start_wait_s, playback_complete,
 )
@@ -907,10 +907,9 @@ async def run_voice_stream(websocket: WebSocket, provider: TelephonyProvider):
                 if not is_concluding_call:
                     limit_step = limit_action(elapsed_call_time, active_limit, is_user_speaking)
                     if limit_step != "none":
-                        closing_text = (
-                            "You have reached your allocated organization calling limit. Please contact your workspace administrator "
-                            "to top up your account. Goodbye!"
-                            if credit_limit_close else silence_conclusion_msg
+                        # A real customer never hears billing wording; only a test call (the organization's own user) does
+                        closing_text = closing_text_for_limit(
+                            credit_limit_close, bool(getattr(session, "is_test", False)), silence_conclusion_msg
                         )
                         norm_conclusion = PronunciationNormalizer.normalize(closing_text, getattr(agent_config, "pronunciation_rules", None))
                         logger.info(
@@ -1107,17 +1106,30 @@ async def run_voice_stream(websocket: WebSocket, provider: TelephonyProvider):
                 prospect_data = None
                 p_id = session.prospect_id if session else custom_params.get("prospect_id")
                 c_id = session.campaign_id if session else custom_params.get("campaign_id")
+                speak_name = getattr(agent_config, "speak_contact_name", None)
+                member_name = ""
+                member_phone = ""
                 if p_id and c_id and org_id:
                     try:
                         from app.repositories.campaign_repository import CampaignMemberRepository
                         member = await CampaignMemberRepository().get_by_campaign_and_prospect(c_id, p_id, organization_id=org_id)
                         if member:
-                            prospect_data = {
-                                "name": getattr(member, "prospect_name", "") or "",
-                                "phone": getattr(member, "phone_number", "") or ""
-                            }
+                            member_name = getattr(member, "prospect_name", "") or ""
+                            member_phone = getattr(member, "phone_number", "") or ""
                     except Exception as p_err:
                         logger.debug(f"[VoiceGateway] Notice fetching prospect details for greeting: {p_err}")
+                # The contact's own record is read only for an agent set to speak names (any call that has a contact)
+                contact_record = None
+                if speak_name is True and p_id and org_id:
+                    try:
+                        from app.repositories.prospect_repository import ProspectRepository
+                        contact_record = await ProspectRepository().get_by_id(org_id, p_id)
+                    except Exception as p_err:
+                        logger.debug(f"[VoiceGateway] Notice fetching contact for greeting: {p_err}")
+                from app.agents.contact_name import contact_name_for_call
+                spoken_name = contact_name_for_call(speak_name, contact_record, member_name, is_campaign=bool(c_id))
+                if member_name or member_phone or spoken_name:
+                    prospect_data = {"name": spoken_name, "phone": member_phone}
 
                 # Call-back tracking: starts with the agent's timezone and a 30-minute default for "call me later", then
                 # switches to the campaign's own timezone and retry delay without delaying the greeting.

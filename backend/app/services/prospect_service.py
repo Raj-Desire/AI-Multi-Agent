@@ -21,7 +21,60 @@ from app.schemas.prospect import (
 )
 
 
-def normalize_phone(value: Optional[str]) -> str:
+# Digits of a normal national number (without the country code), for the countries people import most.
+# Used only to tell "already has its country code" from "needs one": a country that is not listed is always given the prefix.
+_NATIONAL_LENGTHS = {
+    "1": {10}, "91": {10}, "44": {9, 10}, "61": {9}, "971": {9}, "65": {8}, "92": {10}, "880": {10},
+    "94": {9}, "977": {10}, "86": {11}, "81": {10}, "33": {9}, "52": {10}, "966": {9}, "974": {8},
+    "968": {8}, "973": {8}, "965": {8}, "27": {9},
+}
+MAX_PHONE_DIGITS = 15  # E.164 limit
+
+
+def parse_default_country_code(value: Optional[str]) -> Optional[str]:
+    """Digits of a default country code typed as "+1", "1", " + 91 " ...; None when none was given.
+    Raises ValueError when it is not a 1 to 3 digit code."""
+    if value is None or not str(value).strip():
+        return None
+    digits = "".join(c for c in str(value) if c.isdigit())
+    if not 1 <= len(digits) <= 3 or digits.startswith("0"):
+        raise ValueError("Default country code must be 1 to 3 digits, for example +1 or +91.")
+    return digits
+
+
+def clean_phone_with_default(value: Optional[str], default_country_code: str) -> str:
+    """Import clean-up. Everything except digits and a leading "+" is removed ("(205) 154-4567", dots, dashes, spaces,
+    letters, brackets). A number that already starts with "+" keeps its own country code; one without it gets the
+    default country code, exactly once.
+        "(205) 154 4567"  + "1"  -> "+12051544567"
+        "+44 7911 123456"  + "1"  -> "+447911123456"      (has +: not changed)
+        "12051544567"      + "1"  -> "+12051544567"      (already starts with the code: not added twice)
+        "0044 7911 123456" + "1"  -> "+447911123456"      (00 is the international prefix)
+        "098765 43210"     + "91" -> "+919876543210"     (national leading 0 dropped)
+    """
+    if not value:
+        return ""
+    raw = str(value).strip()
+    digits = "".join(c for c in raw if c.isdigit())
+    if not digits:
+        return ""
+    if raw.startswith("+"):
+        return f"+{digits}"
+    if digits.startswith("00"):
+        return f"+{digits[2:]}" if digits[2:] else ""
+    code = default_country_code
+    if digits.startswith(code) and (len(digits) - len(code)) in _NATIONAL_LENGTHS.get(code, set()):
+        return f"+{digits}"
+    return f"+{code}{digits.lstrip('0') if digits.startswith('0') else digits}"
+
+
+def is_plausible_phone(normalized: str) -> bool:
+    """7 to 15 digits (E.164 allows at most 15)."""
+    n = sum(1 for c in normalized if c.isdigit())
+    return 7 <= n <= MAX_PHONE_DIGITS
+
+
+def normalize_phone(value: Optional[str], default_country_code: Optional[str] = None) -> str:
     """
     Standardizes international phone numbers into clean E.164-compatible format:
     e.g. "+1 (415) 555-0123" -> "+14155550123"
@@ -30,7 +83,10 @@ def normalize_phone(value: Optional[str]) -> str:
          "+91 98765 43210"   -> "+919876543210"
          "919876543210"      -> "+919876543210"
          "09876543210"       -> "+919876543210"
+    With default_country_code (digits, e.g. "91") the import clean-up above is used instead of these built-in guesses.
     """
+    if default_country_code:
+        return clean_phone_with_default(value, default_country_code)
     if not value:
         return ""
     cleaned = str(value).strip()
@@ -307,6 +363,14 @@ class ProspectService:
     # -------------------------------------------------------------
     # CSV Import & Validation Pipeline
     # -------------------------------------------------------------
+    @staticmethod
+    def _phone_ok(normalized: str, country_code: Optional[str]) -> bool:
+        if not normalized:
+            return False
+        if country_code:
+            return is_plausible_phone(normalized)
+        return len("".join(c for c in normalized if c.isdigit())) >= 7
+
     def _parse_csv_records(self, csv_content: str, column_mapping: Dict[str, str]) -> List[Tuple[int, Dict[str, Any]]]:
         """
         Parses CSV string, applies column mapping, and returns a list of (row_number, mapped_dict).
@@ -361,10 +425,15 @@ class ProspectService:
         self,
         ctx: TenantContext,
         csv_content: str,
-        column_mapping: Dict[str, str]
+        column_mapping: Dict[str, str],
+        default_country_code: Optional[str] = None
     ) -> CSVValidateResponse:
         if not csv_content or not csv_content.strip():
             raise HTTPException(status_code=400, detail="CSV file is empty.")
+        try:
+            country_code = parse_default_country_code(default_country_code)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
 
         parsed_rows = self._parse_csv_records(csv_content, column_mapping)
         if not parsed_rows:
@@ -388,11 +457,12 @@ class ProspectService:
             dup_type = None
 
             raw_phone = data.get("phone_number")
-            norm_phone = normalize_phone(raw_phone)
+            norm_phone = normalize_phone(raw_phone, country_code)
+            data["normalized_phone"] = norm_phone  # the cleaned number the import will save (shown in the preview)
 
             # 1. Check phone presence and format
-            if not norm_phone or len("".join(c for c in norm_phone if c.isdigit())) < 7:
-                errors.append("Missing or invalid phone number (minimum 7 digits required).")
+            if not self._phone_ok(norm_phone, country_code):
+                errors.append("Missing or invalid phone number (7 to 15 digits required).")
 
             # 2. Check email format if provided
             email_val = data.get("email")
@@ -453,10 +523,15 @@ class ProspectService:
         duplicate_policy: str = "skip",  # "skip" | "update"
         default_group_name: Optional[str] = None,
         default_tags: Optional[List[str]] = None,
-        default_source: str = "CSV Import"
+        default_source: str = "CSV Import",
+        default_country_code: Optional[str] = None
     ) -> CSVImportSummaryResponse:
         if not csv_content or not csv_content.strip():
             raise HTTPException(status_code=400, detail="CSV file is empty.")
+        try:
+            country_code = parse_default_country_code(default_country_code)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
 
         parsed_rows = self._parse_csv_records(csv_content, column_mapping)
         if not parsed_rows:
@@ -481,10 +556,10 @@ class ProspectService:
 
         for row_num, data in parsed_rows:
             raw_phone = data.get("phone_number")
-            norm_phone = normalize_phone(raw_phone)
+            norm_phone = normalize_phone(raw_phone, country_code)
 
             # Validate phone
-            if not norm_phone or len("".join(c for c in norm_phone if c.isdigit())) < 7:
+            if not self._phone_ok(norm_phone, country_code):
                 invalid_count += 1
                 errors.append({
                     "row": row_num,
@@ -598,10 +673,15 @@ class ProspectService:
                 first_name=fn or None,
                 last_name=ln or None,
                 full_name=full_name,
-                phone_number=raw_phone.strip(),
+                # With a default country code the cleaned number is what gets saved and shown everywhere
+                phone_number=norm_phone if country_code else raw_phone.strip(),
                 normalized_phone=norm_phone,
                 email=email_val.strip().lower() if email_val else None,
-                alternate_phone=data.get("alternate_phone") or None,
+                alternate_phone=(
+                    (normalize_phone(data["alternate_phone"], country_code) or None)
+                    if (country_code and data.get("alternate_phone"))
+                    else (data.get("alternate_phone") or None)
+                ),
                 company=data.get("company") or None,
                 job_title=data.get("job_title") or None,
                 industry=data.get("industry") or None,

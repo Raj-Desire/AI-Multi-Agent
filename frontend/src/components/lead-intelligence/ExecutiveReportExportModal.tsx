@@ -14,6 +14,7 @@ interface ExecutiveReportExportModalProps {
   summary: LeadKPISummary | null;
   campaigns: CampaignLeadStat[];
   agents: AgentLeadStat[];
+  users?: { user_id: string; user_name: string }[];
   leads: LeadListItem[];
   filters: LeadFilterState;
   activeTab: "all_leads" | "interested" | "callbacks" | "calendar" | "analytics" | "cohorts";
@@ -27,6 +28,7 @@ export function ExecutiveReportExportModal({
   summary,
   campaigns,
   agents,
+  users = [],
   leads,
   filters,
   activeTab,
@@ -55,6 +57,7 @@ export function ExecutiveReportExportModal({
     if (filters.outcome !== "all") params.set("outcome", filters.outcome);
     if (filters.interestLevel !== "all") params.set("interest_level", filters.interestLevel);
     if (filters.agentId !== "all") params.set("agent_id", filters.agentId);
+    if (filters.calledBy !== "all") params.set("called_by", filters.calledBy);
     if (filters.prospectStatus !== "all") params.set("prospect_status", filters.prospectStatus);
     if (filters.followUp !== "all") params.set("follow_up", filters.followUp);
 
@@ -171,6 +174,7 @@ export function ExecutiveReportExportModal({
         ["Search Query", filters.search ? `"${filters.search}"` : "None (All Prospects)"],
         ["Campaign", filters.campaignId !== "all" ? filters.campaignId : "All Campaigns"],
         ["AI Voice Agent", filters.agentId !== "all" ? filters.agentId : "All Agents"],
+        ["Called by", filters.calledBy !== "all" ? (users.find((u) => u.user_id === filters.calledBy)?.user_name || filters.calledBy) : "All Users"],
         ["Call Outcome", filters.outcome !== "all" ? filters.outcome : "All Outcomes"],
         ["Qualification Tiers", filters.selectedTiers && filters.selectedTiers.length > 0 ? filters.selectedTiers.join(", ") : "All Tiers"],
         ["Score Range", filters.scoreRange !== "all" ? filters.scoreRange : "All Scores (0-100)"],

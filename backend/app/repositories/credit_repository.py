@@ -166,6 +166,7 @@ class CreditRepository:
         is_enforced: bool = True,
         exhausted_action: str = "block",
         low_threshold_pct: int = 20,
+        min_balance_minutes: int = 1,
         max_agents: Optional[int] = None,
         max_campaigns: Optional[int] = None,
     ) -> OrgCredits:
@@ -181,6 +182,7 @@ class CreditRepository:
         current.is_credit_enforced = is_enforced
         current.credit_exhausted_action = exhausted_action
         current.low_credit_threshold_pct = low_threshold_pct
+        current.min_balance_to_call_minutes = max(1, int(min_balance_minutes))
         current.max_agents_allowed = max_agents
         current.max_campaigns_allowed = max_campaigns
         current.period_start = period_start

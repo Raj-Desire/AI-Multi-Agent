@@ -125,9 +125,15 @@ class CallService:
         # Render the greeting now, while the phone rings, so it can play the moment the customer answers.
         # (The gateway only names the prospect in the greeting for campaign calls, so the key has to match that.)
         from app.voice.greeting_cache import greeting_audio_cache
+        from app.agents.contact_name import contact_name_for_call
         greeting_audio_cache.prewarm(
             agent_config,
-            prospect_name=(getattr(matched_prospect, "full_name", "") or "") if (campaign_id and resolved_prospect_id and matched_prospect) else "",
+            prospect_name=contact_name_for_call(
+                getattr(agent_config, "speak_contact_name", None),
+                matched_prospect,
+                (getattr(matched_prospect, "full_name", "") or "") if matched_prospect else "",
+                is_campaign=bool(campaign_id and resolved_prospect_id and matched_prospect),
+            ),
             direction="outbound",
             org_id=ctx.organization_id,
         )
@@ -246,6 +252,12 @@ class CallService:
         effective_twiml_app_sid = (os.getenv("TWIML_APP_SID") or tw_cfg.twiml_app_sid or "").strip()
         if not effective_twiml_app_sid:
             raise HTTPException(status_code=400, detail="TwiML App SID is missing. Please add it in Twilio Settings or set TWIML_APP_SID in .env.")
+        from app.services.twilio_service import PROTECTED_TWIML_APP_SIDS
+        if effective_twiml_app_sid in PROTECTED_TWIML_APP_SIDS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"TwiML App SID '{effective_twiml_app_sid}' belongs to a separate application and cannot be used here."
+            )
         if not tw_cfg.api_key_sid or not api_key_secret:
             raise HTTPException(status_code=400, detail="Twilio API Key SID & Secret are required for WebRTC browser calling. Add them in Twilio Settings.")
 

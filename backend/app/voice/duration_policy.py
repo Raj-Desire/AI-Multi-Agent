@@ -29,6 +29,19 @@ def effective_limit(max_duration: float, real_conversation: bool, credit_limit: 
     return limit if real_conversation else min(NO_CONVERSATION_LIMIT_SECONDS, limit)
 
 
+CREDIT_LIMIT_FAREWELL = (
+    "You have reached your allocated organization calling limit. Please contact your workspace administrator "
+    "to top up your account. Goodbye!"
+)
+
+
+def closing_text_for_limit(credit_limit_close: bool, is_test_call: bool, normal_conclusion: str) -> str:
+    """What the agent says as the call is closed. The credit wording is written for the organization's own user, so it is
+    spoken only on a test call. On a real call the person on the line is a customer, who gets the agent's normal goodbye
+    and never hears anything about billing."""
+    return CREDIT_LIMIT_FAREWELL if (credit_limit_close and is_test_call) else normal_conclusion
+
+
 def billing_elapsed(stream_elapsed: float) -> float:
     """Seconds Twilio has been billing, from the seconds since the media stream started."""
     return stream_elapsed + STREAM_START_OFFSET_SECONDS

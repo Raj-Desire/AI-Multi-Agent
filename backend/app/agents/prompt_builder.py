@@ -116,6 +116,10 @@ class VoicePromptBuilder:
         if hasattr(config, "_prospect_data") and isinstance(getattr(config, "_prospect_data"), dict):
             pdata = getattr(config, "_prospect_data")
             prospect_name = pdata.get("name") or pdata.get("prospect_name") or ""
+            # Only a person's name is ever spoken (not a phone number, "Unknown Contact" or a company), and an agent set
+            # to leave names out never receives one.
+            from app.agents.contact_name import clean_contact_name
+            prospect_name = "" if getattr(config, "speak_contact_name", None) is False else clean_contact_name(prospect_name)
             prospect_phone = pdata.get("phone") or pdata.get("phone_number") or ""
             prospect_company = pdata.get("company") or pdata.get("company_name") or ""
 

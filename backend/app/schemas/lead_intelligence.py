@@ -106,6 +106,7 @@ class LeadListItem(BaseModel):
     campaign_name: Optional[str] = None
     agent_id: Optional[str] = None
     agent_name: Optional[str] = None
+    called_by_name: Optional[str] = None   # the user of the organization who placed this call
     business_outcome: str
     interest_level: str
     lead_score: int
@@ -152,6 +153,7 @@ class CallbackListItem(BaseModel):
     campaign_name: Optional[str] = None
     requested_datetime: Optional[str] = None
     requested_at_utc: Optional[str] = None  # the same moment as UTC "YYYY-MM-DDTHH:MM:SSZ", when it could be read
+    called_by_name: Optional[str] = None
     last_call_id: Optional[str] = None
     last_call_at: Optional[datetime] = None
     summary: Optional[str] = None
@@ -202,6 +204,7 @@ class LeadDetailResponse(BaseModel):
     callback_datetime: Optional[str] = None
     agent_id: Optional[str] = None
     agent_name: Optional[str] = None
+    called_by_name: Optional[str] = None
     score_label: Optional[str] = None
     tier_label: Optional[str] = None
     tier_color: Optional[str] = None

@@ -5,6 +5,8 @@ import { Flame, UserRound } from "lucide-react";
 interface UserPerformanceSectionProps {
   users: UserLeadStat[];
   isLoading: boolean;
+  selectedUserId: string;
+  onSelectUser: (userId: string) => void;
 }
 
 function formatTalkTime(totalSeconds: number): string {
@@ -16,7 +18,7 @@ function formatTalkTime(totalSeconds: number): string {
   return `${totalSeconds}s`;
 }
 
-export function UserPerformanceSection({ users, isLoading }: UserPerformanceSectionProps) {
+export function UserPerformanceSection({ users, isLoading, selectedUserId, onSelectUser }: UserPerformanceSectionProps) {
   if (isLoading) {
     return (
       <div className="p-4 sm:p-5 rounded-[var(--radius-main,0.5rem)] border border-[var(--color-border)] bg-[var(--color-surface)] animate-pulse space-y-3">
@@ -48,18 +50,44 @@ export function UserPerformanceSection({ users, isLoading }: UserPerformanceSect
             How many calls each person in your organization made, and the leads they produced
           </p>
         </div>
-        <span className="text-[10px] px-2 py-0.5 rounded-full bg-[var(--color-border)]/60 text-[var(--color-muted)] font-mono shrink-0 whitespace-nowrap">
-          {totalCalls} {totalCalls === 1 ? "Call" : "Calls"} total
-        </span>
+        <div className="flex items-center gap-3 shrink-0">
+          {selectedUserId && selectedUserId !== "all" && (
+            <button
+              onClick={() => onSelectUser("all")}
+              className="text-xs text-[var(--color-primary)] hover:underline font-medium cursor-pointer"
+            >
+              Show All Users
+            </button>
+          )}
+          <span className="text-[10px] px-2 py-0.5 rounded-full bg-[var(--color-border)]/60 text-[var(--color-muted)] font-mono whitespace-nowrap">
+            {totalCalls} {totalCalls === 1 ? "Call" : "Calls"} total
+          </span>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
         {users.map((user) => {
           const share = totalCalls > 0 ? Math.round((user.total_calls / totalCalls) * 100) : 0;
+          const isSelected = selectedUserId === user.user_id;
           return (
             <div
               key={user.user_id}
-              className="p-3.5 rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-background)]/50 flex flex-col justify-between"
+              role="button"
+              tabIndex={0}
+              aria-pressed={isSelected}
+              title={isSelected ? "Click to show all users" : `Show only ${user.user_name}'s calls`}
+              onClick={() => onSelectUser(isSelected ? "all" : user.user_id)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  onSelectUser(isSelected ? "all" : user.user_id);
+                }
+              }}
+              className={`p-3.5 rounded-[var(--radius-main,0.375rem)] border transition-all cursor-pointer flex flex-col justify-between hover:shadow-xs ${
+                isSelected
+                  ? "bg-[var(--color-surface)] ring-2 ring-[var(--color-primary)] border-transparent"
+                  : "bg-[var(--color-background)]/50 border-[var(--color-border)] hover:border-[var(--color-border)] hover:bg-[var(--color-surface)]"
+              }`}
             >
               <div className="flex items-center justify-between gap-2 mb-2.5">
                 <div className="flex items-center gap-2 min-w-0 flex-1">

@@ -116,6 +116,8 @@ class CSVValidateRowDetail(BaseModel):
 class CSVValidateRequest(BaseModel):
     csv_content: str
     column_mapping: Dict[str, str] = Field(default_factory=dict)  # e.g. {"First Name": "first_name", "Phone": "phone_number"}
+    # Added to every number that has no "+", e.g. "+1" or "91". Empty keeps the built-in guesses.
+    default_country_code: Optional[str] = None
 
 
 class CSVValidateResponse(BaseModel):
@@ -136,6 +138,7 @@ class CSVImportRequest(BaseModel):
     default_group_name: Optional[str] = None
     default_tags: List[str] = Field(default_factory=list)
     default_source: str = "CSV Import"
+    default_country_code: Optional[str] = None
 
 
 class CSVImportSummaryResponse(BaseModel):

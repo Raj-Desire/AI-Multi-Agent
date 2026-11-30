@@ -1418,7 +1418,14 @@ async def initiate_ai_test_call(
 
     # Render the opening greeting while the phone rings so it plays the moment the call is answered.
     from app.voice.greeting_cache import greeting_audio_cache
-    greeting_audio_cache.prewarm(agent_config, direction="outbound", org_id=ctx.organization_id)
+    # The name goes in only for an agent set to speak the contact's name, exactly as the live call will decide it
+    from app.agents.contact_name import contact_name_for_call
+    greeting_audio_cache.prewarm(
+        agent_config,
+        prospect_name=contact_name_for_call(getattr(agent_config, "speak_contact_name", None), matched_prospect, "", is_campaign=False),
+        direction="outbound",
+        org_id=ctx.organization_id,
+    )
 
     # Pre-create CallSession with full config snapshot
     session = await call_session_service.create_session(

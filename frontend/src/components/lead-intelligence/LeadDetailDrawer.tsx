@@ -216,6 +216,7 @@ export function LeadDetailDrawer({
                 {[
                   detail.call_source ? `Source: ${detail.call_source}` : null,
                   detail.agent_name ? `Agent: ${detail.agent_name}` : null,
+                  detail.called_by_name ? `Called by: ${detail.called_by_name}` : null,
                   detail.latest_call_at ? new Date(detail.latest_call_at).toLocaleString() : null,
                   `Duration ${detail.call_duration ?? 0}s`,
                   detail.analytics_status === "pending" ? "Analysis in progress" : `Score ${detail.lead_score}/100`,
@@ -519,7 +520,7 @@ export function LeadDetailDrawer({
 
                             <div className="text-[11px] text-[var(--color-muted)]">
                               {hist.source || "Call"}
-                              {hist.campaign_name ? ` · ${hist.campaign_name}` : ""} &bull; Talking time: {hist.duration}s &bull; Handled by {hist.agent_name || "AI Agent"}
+                              {hist.campaign_name ? ` · ${hist.campaign_name}` : ""} &bull; Talking time: {hist.duration}s &bull; Handled by {hist.agent_name || "AI Agent"}{hist.called_by_name ? ` · Called by ${hist.called_by_name}` : ""}
                               {typeof hist.score === "number" ? ` • Score ${hist.score}/100` : hist.analytics_status === "pending" ? " • Analysis in progress" : ""}
                               {` • ${hist.turns ?? 0} messages`}
                               {hist.meeting_at

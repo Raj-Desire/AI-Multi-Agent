@@ -501,6 +501,13 @@ class AgentConfiguration(BaseModel):
 
     # Spoken Greetings, Business Knowledge & Custom Prompts
     greeting: str = "Hi, thanks for calling. How can I help you today?"
+    # Say the contact's name (from the contact list) in the greeting. True: yes, when the contact has a real name.
+    # False: never. None: agents saved before this setting existed keep their old behaviour (campaign calls fill the
+    # greeting's {{caller_name}} placeholder).
+    speak_contact_name: Optional[bool] = None
+    # Where the name is said when the setting is on. "auto": added after the greeting's opening word when the greeting
+    # has no placeholder of its own. "placeholder": only where the greeting has {{caller_name}} (nothing is added).
+    contact_name_placement: Literal["auto", "placeholder"] = "auto"
     closing_message: Optional[str] = "Thank you for speaking with us today. Have a great day!"
     system_prompt: Optional[str] = None
     include_business_knowledge: bool = True

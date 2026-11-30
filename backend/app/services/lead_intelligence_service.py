@@ -575,10 +575,14 @@ class LeadIntelligenceService:
         custom_start: Optional[str] = None,
         custom_end: Optional[str] = None,
         campaign_id: Optional[str] = None,
-        agent_id: Optional[str] = None
+        agent_id: Optional[str] = None,
+        called_by: Optional[str] = None
     ) -> LeadKPISummary:
         calls, prospects_dict, campaigns_dict = await self._get_all_org_data(ctx)
         calls = await self._all_ai_calls(ctx) or calls
+        by_user = await self._called_by_filter(ctx, called_by)
+        if by_user:
+            calls = [c for c in calls if by_user(c)]
         start_dt, end_dt, prev_start_dt, prev_end_dt, period_label, comp_label = parse_date_range(
             date_range, custom_start, custom_end
         )
@@ -721,9 +725,13 @@ class LeadIntelligenceService:
         custom_start: Optional[str] = None,
         custom_end: Optional[str] = None,
         campaign_id: Optional[str] = None,
-        agent_id: Optional[str] = None
+        agent_id: Optional[str] = None,
+        called_by: Optional[str] = None
     ) -> LeadTrendsResponse:
         calls, _, _ = await self._get_all_org_data(ctx)
+        by_user = await self._called_by_filter(ctx, called_by)
+        if by_user:
+            calls = [c for c in calls if by_user(c)]
         start_dt, end_dt, _, _, _, _ = parse_date_range(date_range, custom_start, custom_end)
         rules = await self.get_qualification_rules(ctx)
         qual_thresh = rules.qualification_threshold
@@ -854,10 +862,14 @@ class LeadIntelligenceService:
         custom_start: Optional[str] = None,
         custom_end: Optional[str] = None,
         campaign_id: Optional[str] = None,
-        agent_id: Optional[str] = None
+        agent_id: Optional[str] = None,
+        called_by: Optional[str] = None
     ) -> LeadOutcomeDistributionResponse:
         calls, _, _ = await self._get_all_org_data(ctx)
         calls = await self._all_ai_calls(ctx) or calls
+        by_user = await self._called_by_filter(ctx, called_by)
+        if by_user:
+            calls = [c for c in calls if by_user(c)]
         start_dt, end_dt, _, _, _, _ = parse_date_range(date_range, custom_start, custom_end)
         rules = await self.get_qualification_rules(ctx)
         qual_thresh = rules.qualification_threshold
@@ -1118,6 +1130,18 @@ class LeadIntelligenceService:
         result.sort(key=lambda x: x.interested_leads, reverse=True)
         return result
 
+    async def _called_by_filter(self, ctx: TenantContext, called_by: Optional[str]):
+        """A test for "was this call placed by that user?", or None when no user is selected ("all" or empty).
+        A call's stored user (user id, or the email older calls stored) is first mapped to the organization's user,
+        so every call of one person matches whichever form was stored, and no other organization's user ever matches."""
+        if not called_by or called_by.strip().lower() == "all":
+            return None
+        from app.services.user_names import org_user_directory
+        from app.core.display_name import canonical_user_id
+        id_by_key, _ = await org_user_directory(ctx.organization_id)
+        wanted = canonical_user_id(called_by, id_by_key)
+        return lambda c: canonical_user_id(c.user_id, id_by_key) == wanted
+
     # -------------------------------------------------------------
     # 5b. Calls and leads per user of the organization
     # -------------------------------------------------------------
@@ -1129,30 +1153,16 @@ class LeadIntelligenceService:
         custom_end: Optional[str] = None
     ) -> List[UserLeadStat]:
         """How many calls each user of THIS organization made, with the leads those calls produced."""
-        from app.repositories.user_repository import UserRepository
-        from app.core.display_name import display_name
+        from app.services.user_names import org_user_directory
+        from app.core.display_name import display_name, canonical_user_id
 
         calls, _, _ = await self._get_all_org_data(ctx)
         start_dt, end_dt, _, _, _, _ = parse_date_range(date_range, custom_start, custom_end)
         rules = await self.get_qualification_rules(ctx)
 
-        # Only this organization's users: a call's user id (or the email an older call stored) maps to one real user.
-        try:
-            org_users = [u for u in await UserRepository.list_users(organization_id=ctx.organization_id)
-                         if u.get("organization_id") == ctx.organization_id]
-        except Exception:
-            org_users = []
-        id_by_key: Dict[str, str] = {}
-        name_by_id: Dict[str, str] = {}
-        for u in org_users:
-            uid = str(u.get("id") or "")
-            if not uid:
-                continue
-            email = (u.get("email") or "").strip()
-            id_by_key[uid] = uid
-            if email:
-                id_by_key[email.lower()] = uid
-            name_by_id[uid] = display_name(email or uid)
+        # Only this organization's users: a call's user id (or the email an older call stored) maps to one real user,
+        # and two users with the same name before the "@" are told apart by their email domain.
+        id_by_key, name_by_id = await org_user_directory(ctx.organization_id)
 
         users_map: Dict[str, Dict[str, Any]] = {}
         for c in calls:
@@ -1160,8 +1170,8 @@ class LeadIntelligenceService:
             if not (start_dt <= cdt <= end_dt):
                 continue
 
+            uid = canonical_user_id(c.user_id, id_by_key)
             raw = (c.user_id or "").strip()
-            uid = id_by_key.get(raw) or id_by_key.get(raw.lower()) or raw or "system"
             entry = users_map.setdefault(uid, {
                 "name": name_by_id.get(uid) or display_name(raw or "system"),
                 "total_calls": 0, "connected": 0, "talk": 0, "campaigns": set(),
@@ -1230,13 +1240,17 @@ class LeadIntelligenceService:
         page_size: int = 25,
         sort_by: str = "last_call_at",
         sort_order: str = "desc",
-        group_by: str = "contact"
+        group_by: str = "contact",
+        called_by: Optional[str] = None
     ) -> LeadListPaginationResponse:
         calls, prospects_dict, campaigns_dict = await self._get_all_org_data(ctx)
         appointments = await self._appointments_by_call(ctx.organization_id)
         per_call = (group_by or "").lower() == "call"
         if per_call:
             calls = await self._all_ai_calls(ctx)
+        by_user = await self._called_by_filter(ctx, called_by)
+        if by_user:
+            calls = [c for c in calls if by_user(c)]
         phone_index: Dict[str, Prospect] = {}
         for pr in prospects_dict.values():
             phone_index[pr.phone_number] = pr
@@ -1281,6 +1295,11 @@ class LeadIntelligenceService:
         warm_thresh = rules.warm_threshold
 
         lead_items: List[LeadListItem] = []
+
+        # Who placed each call: names of THIS organization's users only
+        from app.services.user_names import org_user_name_index
+        from app.core.display_name import resolve_user_name
+        name_index = await org_user_name_index(ctx.organization_id)
 
         # Iterate through calls/prospects with latest call
         for p_key, call_rec in latest_calls_by_prospect.items():
@@ -1389,6 +1408,7 @@ class LeadIntelligenceService:
                 campaign_name=cmp_name,
                 agent_id=call_rec.agent_id,
                 agent_name=agent_label,
+                called_by_name=resolve_user_name(call_rec.user_id, name_index),
                 business_outcome=norm_outcome,
                 interest_level=interest_lvl,
                 lead_score=score,
@@ -1422,6 +1442,8 @@ class LeadIntelligenceService:
             lead_items.sort(key=lambda x: (x.campaign_name or "").lower(), reverse=reverse)
         elif sort_by == "agent" or sort_by == "agent_name":
             lead_items.sort(key=lambda x: (x.agent_name or "").lower(), reverse=reverse)
+        elif sort_by == "called_by" or sort_by == "called_by_name":
+            lead_items.sort(key=lambda x: (x.called_by_name or "").lower(), reverse=reverse)
         elif sort_by == "outcome":
             lead_items.sort(key=lambda x: x.business_outcome.lower(), reverse=reverse)
         elif sort_by == "callback_datetime":
@@ -1483,6 +1505,10 @@ class LeadIntelligenceService:
     ) -> CallbackListPaginationResponse:
         calls, prospects_dict, campaigns_dict = await self._get_all_org_data(ctx)
 
+        from app.services.user_names import org_user_name_index
+        from app.core.display_name import resolve_user_name
+        name_index = await org_user_name_index(ctx.organization_id)
+
         callback_items: List[CallbackListItem] = []
         for c in calls:
             outcome = bucket_for_call(c)
@@ -1532,6 +1558,7 @@ class LeadIntelligenceService:
                 campaign_name=cmp_name,
                 requested_datetime=c.callback_datetime or "Scheduled by customer",
                 requested_at_utc=self._callback_time_utc(c),
+                called_by_name=resolve_user_name(c.user_id, name_index),
                 last_call_id=c.id,
                 last_call_at=self._get_call_created_at(c),
                 summary=c.summary or "Requested follow-up callback during voice call.",
@@ -1663,6 +1690,9 @@ class LeadIntelligenceService:
         callback_dt = latest_call.callback_datetime if latest_call else (prospect.next_follow_up_at.isoformat() if prospect.next_follow_up_at else None)
         agent_id = latest_call.agent_id if latest_call else None
         agent_name = latest_call.agent_name if latest_call else "AI Voice Assistant"
+        from app.services.user_names import org_user_name_index
+        from app.core.display_name import resolve_user_name
+        called_by_name = resolve_user_name(latest_call.user_id, await org_user_name_index(ctx.organization_id)) if latest_call else None
 
         # 5. Synthesize "Why this lead is highlighted" Evidence
         highlights: List[LeadHighlightEvidence] = []
@@ -1696,6 +1726,7 @@ class LeadIntelligenceService:
 
         # 7. Call History Summary
         history_list = []
+        history_names = await org_user_name_index(ctx.organization_id)
         for c in prospect_calls:
             c_score = c.lead_score if c.lead_score is not None else (c.analytics or {}).get("lead_score")
             c_appt = appointments.get(c.id)
@@ -1706,6 +1737,7 @@ class LeadIntelligenceService:
                 "outcome": bucket_for_call(c, score=c_score),
                 "summary": c.summary or "",
                 "agent_name": c.agent_name or "AI Voice Assistant",
+                "called_by_name": resolve_user_name(c.user_id, history_names),
                 "campaign_id": c.campaign_id,
                 "campaign_name": (campaigns_dict.get(c.campaign_id).name if c.campaign_id and campaigns_dict.get(c.campaign_id) else None),
                 "source": "Campaign" if (c.campaign_id or "").strip() else "Agent dialer",
@@ -1741,6 +1773,7 @@ class LeadIntelligenceService:
             callback_datetime=callback_dt,
             agent_id=agent_id,
             agent_name=agent_name,
+            called_by_name=called_by_name,
             score_label=score_label_for(score, rules),
             tier_label=qualification_tier_for(score, rules)[0],
             tier_color=qualification_tier_for(score, rules)[1],
@@ -1829,7 +1862,8 @@ class LeadIntelligenceService:
         agent_id: Optional[str] = None,
         prospect_status: Optional[str] = None,
         follow_up: Optional[str] = None,
-        only_high_value: Optional[bool] = None
+        only_high_value: Optional[bool] = None,
+        called_by: Optional[str] = None
     ) -> str:
         # Determine whether to restrict to high value
         resolved_only_high_value = only_high_value if only_high_value is not None else (False if (outcome and outcome != "all") else True)
@@ -1851,6 +1885,7 @@ class LeadIntelligenceService:
             prospect_status=prospect_status,
             follow_up=follow_up,
             only_high_value=resolved_only_high_value,
+            called_by=called_by,
             page=1,
             page_size=50000,
             sort_by="last_call_at",

@@ -471,8 +471,15 @@ export function Step6PromptInstructions({
   // Helper to resolve variables for preview
   const resolvePreviewText = (text: string): string => {
     if (!text) return "";
+    // Same idea as the live call: with the setting on, the name is spoken (added after the opening "Hi" if the greeting
+    // has no placeholder); with it off, a placeholder becomes "there".
+    const speakName = agentData.speak_contact_name;
+    if (speakName === true && agentData.contact_name_placement !== "placeholder" && !text.includes("{{caller_name}}") && !text.includes("{{prospect_name}}")) {
+      text = text.replace(/^(hi|hii+|hello|hey|namaste|good (?:morning|afternoon|evening))(\s+there)?(?=[\s,!.?]|$)/i, "$1 {{caller_name}}");
+      if (!text.includes("{{caller_name}}")) text = `Hello {{caller_name}}. ${text}`;
+    }
     return text
-      .replace(/{{caller_name}}/g, "Alex")
+      .replace(/{{caller_name}}/g, speakName === false ? "there" : "Alex")
       .replace(/{{company_name}}/g, resolvedCompanyName)
       .replace(/{{agent_name}}/g, resolvedAgentName)
       .replace(/{{agent_role}}/g, resolvedAgentRole)
@@ -1032,6 +1039,99 @@ export function Step6PromptInstructions({
             />
           </div>
 
+          {/* Say the contact's name in the greeting */}
+          <div className="space-y-3 p-3 rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface-muted)]/50">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--color-heading)]">
+                <span>Speak the contact's name in the greeting</span>
+                <InfoTooltip
+                  content="When you call someone from your contact list, the agent greets them by their first name, like 'Hi Raj, ...'. If the contact has no name saved, or it is not a real name (a phone number, 'Unknown Contact'), the greeting is spoken without any name."
+                  position="top"
+                />
+              </div>
+              <p className="text-[11px] text-[var(--color-muted)] mt-0.5">
+                {agentData.speak_contact_name === true
+                  ? "On: contacts with a name are greeted by their first name. Contacts without a name get the normal greeting."
+                  : "Off: the greeting is always spoken without a name."}
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={agentData.speak_contact_name === true}
+              aria-label="Speak the contact's name in the greeting"
+              onClick={() => setAgentData({ ...agentData, speak_contact_name: agentData.speak_contact_name !== true })}
+              className={`relative h-5 w-9 shrink-0 rounded-full transition-colors cursor-pointer ${
+                agentData.speak_contact_name === true ? "bg-[var(--color-primary)]" : "bg-[var(--color-border)]"
+              }`}
+            >
+              <span
+                className={`absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-[var(--color-surface)] shadow-2xs transition-transform ${
+                  agentData.speak_contact_name === true ? "translate-x-4" : ""
+                }`}
+              />
+            </button>
+          </div>
+
+          {agentData.speak_contact_name === true && (
+            <div className="space-y-2 pt-2 border-t border-[var(--color-border)]">
+              <div className="text-[11px] font-semibold text-[var(--color-heading)]">Where should the name be said?</div>
+              {[
+                {
+                  value: "auto",
+                  label: "Automatic",
+                  help: "The name is added after the opening word, like “Hello Raj, …”. Use this if your greeting has no Caller Name variable.",
+                },
+                {
+                  value: "placeholder",
+                  label: "Where I place it",
+                  help: "The name is said only where the Caller Name variable is in your greeting. Nothing is added anywhere else.",
+                },
+              ].map((opt) => {
+                const selected = (agentData.contact_name_placement || "auto") === opt.value;
+                return (
+                  <label
+                    key={opt.value}
+                    className={`flex items-start gap-2 p-2 rounded-[var(--radius-main,0.375rem)] border cursor-pointer transition-colors ${
+                      selected
+                        ? "border-[var(--color-primary)] bg-[var(--color-primary)]/5"
+                        : "border-[var(--color-border)] hover:border-[var(--color-primary)]/40"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="contact-name-placement"
+                      value={opt.value}
+                      checked={selected}
+                      onChange={() => setAgentData({ ...agentData, contact_name_placement: opt.value as "auto" | "placeholder" })}
+                      className="mt-0.5 accent-[var(--color-primary)]"
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-xs font-semibold text-[var(--color-heading)]">{opt.label}</span>
+                      <span className="block text-[11px] text-[var(--color-muted)]">{opt.help}</span>
+                    </span>
+                  </label>
+                );
+              })}
+
+              {agentData.contact_name_placement === "placeholder" &&
+                !/{{(caller_name|prospect_name)}}/.test(agentData.greeting || "") && (
+                  <div className="flex items-center justify-between gap-2 p-2 rounded-[var(--radius-main,0.375rem)] bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-700 dark:text-amber-400">
+                    <span>Your greeting has no Caller Name variable yet, so no name will be said.</span>
+                    <button
+                      type="button"
+                      onClick={() => insertVariableIntoGreeting("{{caller_name}}")}
+                      className="shrink-0 px-2 py-0.5 font-semibold text-[var(--color-primary)] hover:underline cursor-pointer"
+                    >
+                      Add Caller Name
+                    </button>
+                  </div>
+                )}
+            </div>
+          )}
+          </div>
+
           {/* Add Dynamic Variable Chips */}
           <div className="space-y-1.5 pt-1">
             <div className="flex items-center justify-between">
@@ -1134,6 +1234,11 @@ export function Step6PromptInstructions({
               <p className="text-xs text-[var(--color-heading)] italic leading-relaxed">
                 "{resolvePreviewText(agentData.greeting || "No greeting configured yet.")}"
               </p>
+              {agentData.speak_contact_name === true && (
+                <p className="text-[10px] text-[var(--color-muted)]">
+                  “Alex” is only a sample. On a call the agent says the contact's own first name, and no name if the contact has none.
+                </p>
+              )}
               {agentData.greeting && agentData.greeting.includes("{{") && (
                 <div className="flex items-center gap-1.5 text-[10px] text-[var(--color-primary)] font-medium pt-0.5">
                   <Sparkles className="w-3 h-3" />

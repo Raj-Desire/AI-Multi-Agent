@@ -127,7 +127,7 @@ async def validate_csv_import(
     """
     Validates CSV content, applies column mappings, and detects duplicates/syntax errors prior to import.
     """
-    res = await service.validate_csv(ctx, payload.csv_content, payload.column_mapping)
+    res = await service.validate_csv(ctx, payload.csv_content, payload.column_mapping, payload.default_country_code)
     return ApiResponse.ok(res)
 
 
@@ -149,7 +149,8 @@ async def import_prospects_csv(
         duplicate_policy=payload.duplicate_policy,
         default_group_name=payload.default_group_name,
         default_tags=payload.default_tags,
-        default_source=payload.default_source
+        default_source=payload.default_source,
+        default_country_code=payload.default_country_code
     )
     await log_action(request, ctx, "imported contacts from CSV")
     return ApiResponse.ok(res)

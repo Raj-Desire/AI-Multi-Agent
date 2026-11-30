@@ -392,8 +392,15 @@ export function AIAgentDialerView({
 
       // Pre-flight Credit Limit Check
       try {
-        const cred = await fetchApi<{ remaining_minutes: number; is_credit_enforced: boolean }>("/credits/my-org", LIVE);
-        if (cred && cred.is_credit_enforced && cred.remaining_minutes <= 0) {
+        const cred = await fetchApi<{
+          remaining_minutes: number;
+          is_credit_enforced: boolean;
+          credit_exhausted_action?: string;
+          min_balance_to_call_minutes?: number;
+        }>("/credits/my-org", LIVE);
+        // Same rule as the server: in block mode no new call starts below the organization's minimum balance
+        const minToCall = Math.max(1, cred?.min_balance_to_call_minutes || 1);
+        if (cred && cred.is_credit_enforced && (cred.remaining_minutes <= 0 || (cred.credit_exhausted_action !== "warn_only" && cred.remaining_minutes < minToCall))) {
           window.dispatchEvent(
             new CustomEvent("credit-limit-exceeded", {
               detail: {

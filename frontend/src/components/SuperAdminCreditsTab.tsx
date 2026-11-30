@@ -40,6 +40,7 @@ export const SuperAdminCreditsTab: React.FC = () => {
   const [isEnforced, setIsEnforced] = useState(true);
   const [exhaustedAction, setExhaustedAction] = useState<'block' | 'warn_only'>('block');
   const [lowThresholdPct, setLowThresholdPct] = useState(20);
+  const [minBalanceMinutes, setMinBalanceMinutes] = useState(1);
   const [assignReason, setAssignReason] = useState('');
   const [submittingAssign, setSubmittingAssign] = useState(false);
 
@@ -86,6 +87,7 @@ export const SuperAdminCreditsTab: React.FC = () => {
     setIsEnforced(org.is_credit_enforced);
     setExhaustedAction(org.credit_exhausted_action || 'block');
     setLowThresholdPct(org.low_credit_threshold_pct || 20);
+    setMinBalanceMinutes(org.min_balance_to_call_minutes || 1);
     setAssignReason('');
     setShowAssignModal(true);
   };
@@ -104,6 +106,7 @@ export const SuperAdminCreditsTab: React.FC = () => {
           is_enforced: isEnforced,
           exhausted_action: exhaustedAction,
           low_threshold_pct: Number(lowThresholdPct),
+          min_balance_minutes: Math.max(1, Math.floor(Number(minBalanceMinutes) || 1)),
           max_agents: maxAgents !== '' ? Number(maxAgents) : null,
           max_campaigns: maxCampaigns !== '' ? Number(maxCampaigns) : null,
           reason: assignReason || `Updated by SuperAdmin`
@@ -514,6 +517,22 @@ export const SuperAdminCreditsTab: React.FC = () => {
                 value={lowThresholdPct}
                 onChange={(e) => setLowThresholdPct(Number(e.target.value))}
               />
+            </div>
+            <div className="pt-1">
+              <Input
+                label="Block new calls when balance is below (minutes)"
+                type="number"
+                min={1}
+                max={1000}
+                value={minBalanceMinutes}
+                disabled={exhaustedAction !== 'block'}
+                onChange={(e) => setMinBalanceMinutes(Number(e.target.value))}
+              />
+              <p className="text-[10px] text-[var(--color-muted)] mt-1">
+                {exhaustedAction === 'block'
+                  ? `With less than ${Math.max(1, Math.floor(Number(minBalanceMinutes) || 1))} minute(s) left, no new call starts and running campaigns pause. A call that is already running is not cut: it keeps going and ends normally.`
+                  : 'Only used when the action on 0 balance is "Block Calls".'}
+              </p>
             </div>
           </div>
 

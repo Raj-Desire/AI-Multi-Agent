@@ -67,8 +67,11 @@ async def save_configuration(
         role=ctx.role,
         org_name=ctx.org_name
     )
-    cfg = await service.save_config(effective_ctx, payload)
-    return ApiResponse.ok(cfg)
+    try:
+        cfg = await service.save_config(effective_ctx, payload)
+        return ApiResponse.ok(cfg)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 @router.post("/test-connection", response_model=ApiResponse[dict])
 async def test_connection(

@@ -60,6 +60,7 @@ const INITIAL_FILTERS: LeadFilterState = {
   interestLevel: "all",
   scoreRange: "all",
   agentId: "all",
+  calledBy: "all",
   prospectStatus: "all",
   followUp: "all",
   selectedTiers: [],
@@ -88,6 +89,10 @@ export function LeadIntelligenceView() {
   const [campaigns, setCampaigns] = useState<CampaignLeadStat[]>([]);
   const [agents, setAgents] = useState<AgentLeadStat[]>([]);
   const [userStats, setUserStats] = useState<UserLeadStat[]>([]);
+  const [knownUsers, setKnownUsers] = useState<Record<string, string>>({});
+  const userFilterOptions = Object.entries(knownUsers)
+    .map(([user_id, user_name]) => ({ user_id, user_name }))
+    .sort((a, b) => a.user_name.localeCompare(b.user_name));
 
   // Leads Table State
   const [leads, setLeads] = useState<LeadListItem[]>([]);
@@ -184,6 +189,7 @@ export function LeadIntelligenceView() {
       if (filters.customEnd) params.set("custom_end", filters.customEnd);
       if (filters.campaignId !== "all") params.set("campaign_id", filters.campaignId);
       if (filters.agentId !== "all") params.set("agent_id", filters.agentId);
+      if (filters.calledBy !== "all") params.set("called_by", filters.calledBy);
 
       const queryStr = params.toString() ? `?${params.toString()}` : "";
 
@@ -200,7 +206,11 @@ export function LeadIntelligenceView() {
         fetchWithCache<LeadKPISummary>(k(sumUrl), () => fetchApi<LeadKPISummary>(sumUrl).catch(() => null), (d) => setSummary(d)),
         fetchWithCache<CampaignLeadStat[]>(k(cmpUrl), () => fetchApi<CampaignLeadStat[]>(cmpUrl).catch(() => null), (d) => Array.isArray(d) && setCampaigns(d)),
         fetchWithCache<AgentLeadStat[]>(k(agUrl), () => fetchApi<AgentLeadStat[]>(agUrl).catch(() => null), (d) => Array.isArray(d) && setAgents(d)),
-        fetchWithCache<UserLeadStat[]>(k(usrUrl), () => fetchApi<UserLeadStat[]>(usrUrl).catch(() => null), (d) => Array.isArray(d) && setUserStats(d)),
+        fetchWithCache<UserLeadStat[]>(k(usrUrl), () => fetchApi<UserLeadStat[]>(usrUrl).catch(() => null), (d) => {
+          if (!Array.isArray(d)) return;
+          setUserStats(d);
+          setKnownUsers((prev) => ({ ...prev, ...Object.fromEntries(d.map((u) => [u.user_id, u.user_name])) }));
+        }),
         fetchWithCache<any>(k(rulesUrl), () => fetchApi<any>(rulesUrl).catch(() => null), (d) => setQualificationRules(d)),
       ]);
     } catch (err) {
@@ -208,7 +218,7 @@ export function LeadIntelligenceView() {
     } finally {
       setIsLoadingSummary(false);
     }
-  }, [filters.dateRange, filters.customStart, filters.customEnd, filters.campaignId, filters.agentId, cacheScope]);
+  }, [filters.dateRange, filters.customStart, filters.customEnd, filters.campaignId, filters.agentId, filters.calledBy, cacheScope]);
 
   const loadAnalyticsDetails = useCallback(async () => {
     setIsLoadingTrends(true);
@@ -219,6 +229,7 @@ export function LeadIntelligenceView() {
       if (filters.customEnd) params.set("custom_end", filters.customEnd);
       if (filters.campaignId !== "all") params.set("campaign_id", filters.campaignId);
       if (filters.agentId !== "all") params.set("agent_id", filters.agentId);
+      if (filters.calledBy !== "all") params.set("called_by", filters.calledBy);
 
       const queryStr = params.toString() ? `?${params.toString()}` : "";
 
@@ -237,7 +248,7 @@ export function LeadIntelligenceView() {
     } finally {
       setIsLoadingTrends(false);
     }
-  }, [filters.dateRange, filters.customStart, filters.customEnd, filters.campaignId, filters.agentId, trendMetric, cacheScope]);
+  }, [filters.dateRange, filters.customStart, filters.customEnd, filters.campaignId, filters.agentId, filters.calledBy, trendMetric, cacheScope]);
 
   const loadLeads = useCallback(async () => {
     setIsLoadingLeads(true);
@@ -257,6 +268,7 @@ export function LeadIntelligenceView() {
       if (filters.outcome !== "all") params.set("outcome", filters.outcome);
       if (filters.interestLevel !== "all") params.set("interest_level", filters.interestLevel);
       if (filters.agentId !== "all") params.set("agent_id", filters.agentId);
+      if (filters.calledBy !== "all") params.set("called_by", filters.calledBy);
       if (filters.prospectStatus !== "all") params.set("prospect_status", filters.prospectStatus);
       if (filters.followUp !== "all") params.set("follow_up", filters.followUp);
       if (filters.selectedTiers && filters.selectedTiers.length > 0) {
@@ -319,6 +331,7 @@ export function LeadIntelligenceView() {
     filters.interestLevel,
     filters.scoreRange,
     filters.agentId,
+    filters.calledBy,
     filters.prospectStatus,
     filters.followUp,
     filters.selectedTiers,
@@ -513,6 +526,13 @@ export function LeadIntelligenceView() {
     }
   };
 
+  const handleSelectUser = (calledBy: string) => {
+    handleFilterChange({ calledBy });
+    if (activeTab !== "all_leads" && activeTab !== "interested") {
+      setActiveTab("all_leads");
+    }
+  };
+
   const handleSelectAgent = (agentId: string) => {
     handleFilterChange({ agentId });
     if (activeTab !== "all_leads" && activeTab !== "interested") {
@@ -535,6 +555,7 @@ export function LeadIntelligenceView() {
       if (filters.outcome !== "all") params.set("outcome", filters.outcome);
       if (filters.interestLevel !== "all") params.set("interest_level", filters.interestLevel);
       if (filters.agentId !== "all") params.set("agent_id", filters.agentId);
+      if (filters.calledBy !== "all") params.set("called_by", filters.calledBy);
       if (filters.prospectStatus !== "all") params.set("prospect_status", filters.prospectStatus);
       if (filters.followUp !== "all") params.set("follow_up", filters.followUp);
       if (filters.selectedTiers && filters.selectedTiers.length > 0) {
@@ -717,6 +738,7 @@ export function LeadIntelligenceView() {
             onResetFilters={handleResetFilters}
             campaigns={campaigns}
             agents={agents}
+            users={userFilterOptions}
             qualificationTiers={qualificationRules?.qualification_tiers || []}
             onExportCsv={handleExportCsv}
             isExporting={isExporting}
@@ -852,7 +874,12 @@ export function LeadIntelligenceView() {
           />
 
           {/* Calls by User: how many calls each person in the organization made */}
-          <UserPerformanceSection users={userStats} isLoading={isLoadingSummary} />
+          <UserPerformanceSection
+            users={userStats}
+            isLoading={isLoadingSummary}
+            selectedUserId={filters.calledBy}
+            onSelectUser={handleSelectUser}
+          />
         </div>
       )}
 
@@ -882,6 +909,7 @@ export function LeadIntelligenceView() {
         summary={summary}
         campaigns={campaigns}
         agents={agents}
+        users={userFilterOptions}
         leads={leads}
         filters={filters}
         activeTab={activeTab}

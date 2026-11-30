@@ -12,6 +12,10 @@ from app.services.cost_calculator import CostCalculatorService
 
 logger = logging.getLogger(__name__)
 
+# A call costs at least one billed minute with the carrier, so with less than this left in block mode no new call starts.
+MIN_CALL_START_SECONDS = 60
+
+
 class CreditService:
     def __init__(
         self,
@@ -43,18 +47,31 @@ class CreditService:
                 "reason": "Credit enforcement is disabled for this organization."
             }
 
-        # If credits exhausted
-        if creds.remaining_credits_seconds <= 0:
-            if creds.credit_exhausted_action == "block":
+        remaining = creds.remaining_credits_seconds
+        blocking = creds.credit_exhausted_action == "block"
+
+        # Out of credits, or (in block mode) less than the organization's minimum balance to start a call. Calls that
+        # are already running are not affected: each one keeps its own cap (the balance it started with).
+        # The minimum is never below one minute: a call that is cut at the credit limit always ends with its goodbye a
+        # few seconds early, so a few seconds are normally left over, and a campaign must not keep starting calls
+        # that have no time to speak.
+        min_minutes = max(1, int(getattr(creds, "min_balance_to_call_minutes", 1) or 1))
+        min_seconds = max(MIN_CALL_START_SECONDS, min_minutes * 60)
+        if remaining <= 0 or (blocking and remaining < min_seconds):
+            if blocking:
                 return {
                     "allowed": False,
                     "code": "CREDIT_EXHAUSTED",
-                    "remaining_minutes": 0.0,
-                    "remaining_seconds": 0,
+                    "remaining_minutes": creds.remaining_minutes,
+                    "remaining_seconds": remaining,
                     "is_credit_enforced": True,
                     "credit_exhausted_action": "block",
                     "status": "exhausted",
-                    "reason": "You have reached your allocated organization calling limit (0 available minutes). Please contact your workspace administrator to top up your account."
+                    "reason": (
+                        "You have reached your allocated organization calling limit (0 available minutes). Please contact your workspace administrator to top up your account."
+                        if remaining <= 0 else
+                        f"Your calling balance ({creds.remaining_minutes:g} min) is below the {min_minutes}-minute minimum needed to start a call. Please contact your workspace administrator to top up your account."
+                    )
                 }
             else:
                 # warn_only mode
@@ -215,6 +232,7 @@ class CreditService:
             "is_credit_enforced": creds.is_credit_enforced,
             "credit_exhausted_action": creds.credit_exhausted_action,
             "low_credit_threshold_pct": creds.low_credit_threshold_pct,
+            "min_balance_to_call_minutes": creds.min_balance_to_call_minutes,
             "period_start": creds.period_start.isoformat() if creds.period_start else None,
             "period_end": creds.period_end.isoformat() if creds.period_end else None,
             "counters": counters.model_dump(),

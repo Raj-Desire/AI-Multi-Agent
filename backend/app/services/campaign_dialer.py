@@ -367,7 +367,7 @@ class CampaignDialerEngine:
                     campaign_id=campaign.id,
                     organization_id=campaign.organization_id,
                     event_type=CampaignEventType.PAUSED,
-                    message="Campaign paused automatically: You have reached your allocated organization calling limit (0 available minutes). Please contact your workspace administrator to top up your account."
+                    message=f"Campaign paused automatically: {auth_check.get('reason') or 'Your organization has reached its calling limit.'}"
                 )
                 return False, None
         except Exception as cred_err:

@@ -34,6 +34,9 @@ class OrgCredits(BaseModel):
     is_credit_enforced: bool = True
     credit_exhausted_action: Literal["block", "warn_only"] = "block"
     low_credit_threshold_pct: int = 20              # Warn when remaining < 20%
+    # Block mode: no NEW call (or campaign dial) starts when the balance is below this many minutes. A call that is
+    # already running is never touched by it. At least 1: a call costs one billed minute with the carrier.
+    min_balance_to_call_minutes: int = 1
     
     # Resource Limits
     max_agents_allowed: Optional[int] = None

@@ -20,6 +20,33 @@ from app.schemas.twilio import (
 from app.repositories.twilio_repository import TwilioRepository
 
 
+# Protected TwiML App SIDs belonging to separate projects on the shared Twilio account
+# (e.g., Web Dialer at https://twiliowebdialer-desire.azurewebsites.net).
+# This platform must never modify or auto-provision these TwiML Apps.
+PROTECTED_TWIML_APP_SIDS = frozenset({
+    "APf4beddcfabcd6afe37554802e36c6626",
+})
+
+# Designated TwiML App SIDs owned by this AI Voice Agent project.
+PRODUCTION_TWIML_APP_SID = "APa7241083a01cb1ea49e1ba0d25228ced"
+LOCAL_DEV_TWIML_APP_SID = "APd041fb1f57ba5a6ebffd50989fd7674b"
+DESIGNATED_TWIML_APP_SIDS = frozenset({
+    PRODUCTION_TWIML_APP_SID,
+    LOCAL_DEV_TWIML_APP_SID,
+})
+
+
+def _ensure_not_protected_twiml_app(twiml_app_sid: Optional[str]) -> Optional[str]:
+    cleaned = (twiml_app_sid or "").strip()
+    if not cleaned:
+        return None
+    if cleaned in PROTECTED_TWIML_APP_SIDS:
+        raise ValueError(
+            f"TwiML App SID '{cleaned}' belongs to a separate application and cannot be modified or used by this platform."
+        )
+    return cleaned
+
+
 class TwilioService:
     def __init__(self, repo: TwilioRepository):
         self.repo = repo
@@ -50,6 +77,7 @@ class TwilioService:
         )
 
     async def save_config(self, ctx: TenantContext, req: SaveTwilioConfigRequest) -> TwilioConfigResponse:
+        _ensure_not_protected_twiml_app(req.twiml_app_sid)
         existing = await self.repo.get_by_org(ctx.organization_id)
         
         # Handle Auth Token preservation if masked
@@ -92,9 +120,9 @@ class TwilioService:
             cleaned_url = effective_base_url
             expected_voice_url = f"{cleaned_url}/api/v1/twilio/voice/twiml"
             
-            # 1. Sync TwiML App
+            # 1. Sync ONLY our designated TwiML App (never modify protected/foreign TwiML Apps)
             target_twiml_sid = (os.getenv("TWIML_APP_SID") or req.twiml_app_sid or (existing.twiml_app_sid if existing else None) or "").strip()
-            if target_twiml_sid:
+            if target_twiml_sid and target_twiml_sid not in PROTECTED_TWIML_APP_SIDS:
                 try:
                     def _sync_twiml_app():
                         client = Client(req.account_sid, real_auth_token)
@@ -109,9 +137,11 @@ class TwilioService:
                 except Exception as e:
                     print(f"[TwilioService Warning] Could not auto-sync TwiML App: {e}")
 
-            # 2. Sync Inbound Webhook on each purchased Twilio Phone Number
+            # 2. Global phone number webhooks are NOT modified by default so shared numbers
+            #    can remain outbound Caller IDs without clobbering other projects' inbound webhooks.
+            sync_number_webhooks = (os.getenv("TWILIO_SYNC_NUMBER_WEBHOOKS") or "").strip().lower() == "true"
             all_numbers_list = [n.strip() for n in (incoming_phone_numbers or (existing.phone_number if existing else "")).split(",") if n.strip()]
-            if all_numbers_list:
+            if sync_number_webhooks and all_numbers_list:
                 try:
                     def _sync_inbound_numbers():
                         client = Client(req.account_sid, real_auth_token)
@@ -546,9 +576,13 @@ class TwilioService:
         if not account_sid or not auth_token:
             raise ValueError("Account SID and Auth Token are required for Auto-Setup.")
 
-        # 1. Determine Public Base URL from environment or existing configuration
+        # 1. Determine Public Base URL and designated TwiML App SID
         public_base = (os.getenv("PUBLIC_BASE_URL") or (existing.public_base_url if existing else "") or "").strip().rstrip("/")
         expected_voice_url = f"{public_base}/api/v1/twilio/voice/twiml" if public_base else "/api/v1/twilio/voice/twiml"
+        env_twiml_sid = _ensure_not_protected_twiml_app(os.getenv("TWIML_APP_SID"))
+        existing_twiml_sid = _ensure_not_protected_twiml_app(existing.twiml_app_sid if existing else None)
+        designated_twiml_sid = env_twiml_sid or existing_twiml_sid
+        sync_number_webhooks = (os.getenv("TWILIO_SYNC_NUMBER_WEBHOOKS") or "").strip().lower() == "true"
 
         def _provision_twilio():
             client = Client(account_sid, auth_token)
@@ -557,20 +591,25 @@ class TwilioService:
             account = client.api.v2010.accounts(account_sid).fetch()
             acc_name = account.friendly_name
 
-            # B. Fetch all purchased phone numbers
+            # B. Fetch all purchased phone numbers (kept as outbound Caller IDs)
             nums_list = client.incoming_phone_numbers.list(limit=50)
             discovered_numbers = [n.phone_number for n in nums_list if n.phone_number]
 
-            # C. Create or find existing TwiML App
-            apps = client.applications.list(limit=50)
+            # C. Update ONLY our designated TwiML App (never modify protected/foreign TwiML Apps)
             target_app = None
-            for app in apps:
-                if app.friendly_name == friendly_name or "Desire AI" in (app.friendly_name or ""):
-                    target_app = app
-                    break
+            if designated_twiml_sid:
+                target_app = client.applications(designated_twiml_sid).fetch()
+            else:
+                apps = client.applications.list(limit=50)
+                for app in apps:
+                    if app.sid in PROTECTED_TWIML_APP_SIDS:
+                        continue
+                    if app.sid in DESIGNATED_TWIML_APP_SIDS or app.friendly_name == friendly_name:
+                        target_app = app
+                        break
 
             if target_app:
-                # Update existing app with voice URL
+                # Update existing designated app with voice URL
                 if public_base and target_app.voice_url != expected_voice_url:
                     client.applications(target_app.sid).update(
                         voice_url=expected_voice_url,
@@ -595,8 +634,8 @@ class TwilioService:
             api_key_sid = new_key.sid
             api_key_secret = new_key.secret
 
-            # E. Bind Voice Webhook to all discovered phone numbers
-            if public_base:
+            # E. Do NOT overwrite global phone number webhooks unless explicitly opted in
+            if sync_number_webhooks and public_base:
                 for n in nums_list:
                     try:
                         client.incoming_phone_numbers(n.sid).update(
@@ -632,7 +671,8 @@ class TwilioService:
             account_sid=account_sid,
             encrypted_auth_token=encrypt_token(auth_token),
             phone_number=phone_numbers_str or (existing.phone_number if existing else ""),
-            twiml_app_sid=result["twiml_app_sid"],
+            # Preserve existing DB twiml_app_sid (e.g. production) when local TWIML_APP_SID env override is active
+            twiml_app_sid=(existing_twiml_sid if (env_twiml_sid and existing_twiml_sid) else result["twiml_app_sid"]),
             api_key_sid=result["api_key_sid"],
             encrypted_api_key_secret=encrypt_token(result["api_key_secret"]),
             public_base_url=existing.public_base_url if existing else None,

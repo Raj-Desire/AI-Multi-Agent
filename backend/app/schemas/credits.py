@@ -10,6 +10,7 @@ class AssignCreditsRequest(BaseModel):
     is_enforced: bool = Field(default=True, description="Enable credit limit enforcement")
     exhausted_action: Literal["block", "warn_only"] = Field(default="block", description="Action when balance is 0")
     low_threshold_pct: int = Field(default=20, ge=5, le=50, description="Warning threshold percentage")
+    min_balance_minutes: int = Field(default=1, ge=1, le=1000, description="Block mode: no new call starts below this many minutes left")
     max_agents: Optional[int] = Field(default=None, description="Max agents allowed or null for unlimited")
     max_campaigns: Optional[int] = Field(default=None, description="Max campaigns allowed or null for unlimited")
     reason: Optional[str] = Field(default=None, description="Reason note for audit log")
@@ -41,6 +42,7 @@ class OrgCreditStatusResponse(BaseModel):
     is_credit_enforced: bool
     credit_exhausted_action: str
     low_credit_threshold_pct: int
+    min_balance_to_call_minutes: int = 1
     period_start: Optional[str] = None
     period_end: Optional[str] = None
     max_agents_allowed: Optional[int] = None

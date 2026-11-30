@@ -538,6 +538,10 @@ export interface AgentConfig {
   runtime?: AgentRuntimeSettings;
   guardrails?: AgentGuardrails;
   greeting: string;
+  /** Say the contact's name (from the contact list) in the greeting. Unset keeps the old placeholder-only behaviour. */
+  speak_contact_name?: boolean | null;
+  /** Where the name is said when the setting is on: after the opening word, or only where {{caller_name}} is placed */
+  contact_name_placement?: 'auto' | 'placeholder';
   closing_message?: string;
   system_prompt?: string | null;
   include_business_knowledge?: boolean;
@@ -1110,6 +1114,8 @@ export interface LeadListItem {
   campaign_name?: string | null;
   agent_id?: string | null;
   agent_name?: string | null;
+  /** The user of the organization who placed this call (name before the "@" of their email) */
+  called_by_name?: string | null;
   business_outcome: string;
   interest_level: string;
   lead_score: number;
@@ -1180,6 +1186,7 @@ export interface LeadDetailResponse {
   prospect: Prospect;
   campaign_id?: string | null;
   campaign_name?: string | null;
+  called_by_name?: string | null;
   latest_call_id?: string | null;
   latest_call_at?: string | null;
   business_outcome: string;
@@ -1218,6 +1225,7 @@ export interface LeadDetailResponse {
     outcome: string;
     summary: string;
     agent_name?: string;
+    called_by_name?: string | null;
     campaign_id?: string;
     campaign_name?: string | null;
     source?: string;
@@ -1459,6 +1467,8 @@ export interface OrgCreditStatus {
   is_credit_enforced: boolean;
   credit_exhausted_action: 'block' | 'warn_only';
   low_credit_threshold_pct: number;
+  /** Block mode: no new call starts when fewer than this many minutes are left (running calls are not affected) */
+  min_balance_to_call_minutes?: number;
   period_start?: string;
   period_end?: string;
   max_agents_allowed?: number;

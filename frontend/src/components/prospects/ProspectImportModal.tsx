@@ -44,6 +44,45 @@ const TARGET_FIELDS: { value: string; label: string }[] = [
   { value: "tags", label: "Tags (Comma Separated)" },
 ];
 
+const COUNTRY_CHOICE_KEY = "prospect_import_country_choice";
+const CUSTOM_CODE_KEY = "prospect_import_country_custom";
+
+// The codes people import most. "Other" lets the user type any 1 to 3 digit code.
+const COUNTRY_CODES: { value: string; label: string }[] = [
+  { value: "+1", label: "+1  United States / Canada" },
+  { value: "+91", label: "+91  India" },
+  { value: "+44", label: "+44  United Kingdom" },
+  { value: "+61", label: "+61  Australia" },
+  { value: "+971", label: "+971  United Arab Emirates" },
+  { value: "+65", label: "+65  Singapore" },
+  { value: "+92", label: "+92  Pakistan" },
+  { value: "+880", label: "+880  Bangladesh" },
+  { value: "+94", label: "+94  Sri Lanka" },
+  { value: "+977", label: "+977  Nepal" },
+];
+
+function readSaved(key: string, fallback: string): string {
+  try {
+    return window.localStorage.getItem(key) || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function saveValue(key: string, value: string) {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    /* a blocked or full browser storage only means the choice is not remembered */
+  }
+}
+
+/** "91", " + 91 ", "+91" -> "+91"; anything that is not digits is dropped. */
+function normalizeCountryCode(value: string): string {
+  const digits = value.replace(/\D/g, "").slice(0, 3);
+  return digits ? `+${digits}` : "";
+}
+
 export function ProspectImportModal({
   isOpen,
   onClose,
@@ -55,7 +94,21 @@ export function ProspectImportModal({
   const [detectedHeaders, setDetectedHeaders] = useState<string[]>([]);
   const [columnMapping, setColumnMapping] = useState<Record<string, string>>({});
   const [duplicatePolicy, setDuplicatePolicy] = useState<string>("skip"); // "skip" | "update"
-  
+
+  // Country code added to every phone number that has no "+" (remembered for the next import)
+  const [countryChoice, setCountryChoice] = useState<string>(() => readSaved(COUNTRY_CHOICE_KEY, "+1"));
+  const [customCountryCode, setCustomCountryCode] = useState<string>(() => readSaved(CUSTOM_CODE_KEY, ""));
+  const countryCode = countryChoice === "custom" ? normalizeCountryCode(customCountryCode) : countryChoice;
+  const countryCodeValid = /^\+[1-9]\d{0,2}$/.test(countryCode);
+  const changeCountryChoice = (v: string) => {
+    setCountryChoice(v);
+    saveValue(COUNTRY_CHOICE_KEY, v);
+  };
+  const changeCustomCode = (v: string) => {
+    setCustomCountryCode(v);
+    saveValue(CUSTOM_CODE_KEY, v);
+  };
+
   // Group Mode: "existing" | "new"
   const [groupMode, setGroupMode] = useState<"existing" | "new">("new");
   const [existingGroups, setExistingGroups] = useState<string[]>([]);
@@ -173,6 +226,10 @@ export function ProspectImportModal({
       toast.error("Please map at least one column to 'Phone Number (Required)'.");
       return;
     }
+    if (!countryCodeValid) {
+      toast.error("Enter a valid default country code, for example +1 or +91.");
+      return;
+    }
 
     try {
       setIsValidating(true);
@@ -181,6 +238,7 @@ export function ProspectImportModal({
         body: JSON.stringify({
           csv_content: csvContent,
           column_mapping: columnMapping,
+          default_country_code: countryCode,
         }),
       });
       setValidationResult(res);
@@ -212,6 +270,7 @@ export function ProspectImportModal({
           default_group_name: effectiveGroupName,
           default_tags: tagList,
           default_source: "CSV Import",
+          default_country_code: countryCode,
         }),
       });
 
@@ -420,6 +479,49 @@ export function ProspectImportModal({
               })}
             </div>
 
+            {/* Phone number clean-up */}
+            <div className="p-3.5 bg-[var(--color-surface-muted)] rounded-lg border border-[var(--color-border)] space-y-2">
+              <label htmlFor="import-country-code" className="block text-xs font-semibold text-[var(--color-heading)]">
+                Default country code for numbers without a +
+              </label>
+              <div className="flex items-center gap-2 flex-wrap">
+                <select
+                  id="import-country-code"
+                  value={countryChoice}
+                  onChange={(e) => changeCountryChoice(e.target.value)}
+                  className="px-3 py-2 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] text-xs text-[var(--color-heading)] font-medium focus:outline-hidden focus:ring-1 focus:ring-[var(--color-primary)]"
+                >
+                  {COUNTRY_CODES.map((c) => (
+                    <option key={c.value} value={c.value}>
+                      {c.label}
+                    </option>
+                  ))}
+                  <option value="custom">Other…</option>
+                </select>
+                {countryChoice === "custom" && (
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    placeholder="+49"
+                    value={customCountryCode}
+                    onChange={(e) => changeCustomCode(e.target.value)}
+                    aria-label="Custom country code"
+                    className="w-24 px-3 py-2 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] text-xs font-mono focus:outline-hidden focus:ring-1 focus:ring-[var(--color-primary)]"
+                  />
+                )}
+              </div>
+              {countryCodeValid ? (
+                <p className="text-[11px] text-[var(--color-muted)]">
+                  Every number is cleaned to digits only (spaces, brackets, dashes, dots, commas and letters are removed) and
+                  gets a single <span className="font-mono">+</span>. A number that already starts with <span className="font-mono">+</span> keeps
+                  its own country code. Example: <span className="font-mono">(205) 154 4567</span> becomes{" "}
+                  <span className="font-mono font-semibold text-[var(--color-heading)]">{countryCode}2051544567</span>
+                </p>
+              ) : (
+                <p className="text-[11px] text-rose-600 dark:text-rose-400">Enter a country code of 1 to 3 digits, for example +49.</p>
+              )}
+            </div>
+
             <div className="flex items-center justify-between pt-2 border-t border-[var(--color-border)]">
               <Button variant="ghost" size="sm" onClick={() => setStep("upload")} leftIcon={<ArrowLeft className="w-3.5 h-3.5" />}>
                 Back
@@ -603,7 +705,14 @@ export function ProspectImportModal({
                       <tr key={r.row_number} className={`hover:bg-[var(--color-surface-muted)]/50 transition-colors ${r.is_valid ? "" : "bg-rose-500/5"}`}>
                         <td className="px-3 py-2 text-center font-mono text-[var(--color-muted)]">#{r.row_number}</td>
                         <td className="px-3 py-2 font-medium text-[var(--color-heading)] whitespace-nowrap">{r.data.first_name || r.data.full_name || "-"}</td>
-                        <td className="px-3 py-2 font-mono font-medium text-[var(--color-heading)] whitespace-nowrap">{r.data.phone_number || "-"}</td>
+                        <td className="px-3 py-2 font-mono font-medium text-[var(--color-heading)] whitespace-nowrap">
+                          {r.data.normalized_phone || r.data.phone_number || "-"}
+                          {r.data.normalized_phone && r.data.phone_number && r.data.normalized_phone !== r.data.phone_number && (
+                            <span className="block text-[10px] font-normal text-[var(--color-muted)]" title="The number as it was in your file">
+                              was {r.data.phone_number}
+                            </span>
+                          )}
+                        </td>
                         <td className="px-3 py-2 text-[var(--color-muted)] whitespace-nowrap">{r.data.email || "-"}</td>
                         <td className="px-3 py-2 text-[var(--color-muted)] whitespace-nowrap">{r.data.company || "-"}</td>
                         <td className="px-3 py-2 text-center whitespace-nowrap">

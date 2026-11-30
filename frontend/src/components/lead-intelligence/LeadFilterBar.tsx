@@ -10,6 +10,11 @@ import {
 } from "lucide-react";
 import { Button } from "../ui/Button";
 
+export interface UserFilterOption {
+  user_id: string;
+  user_name: string;
+}
+
 export interface LeadFilterState {
   search: string;
   dateRange: string;
@@ -20,6 +25,8 @@ export interface LeadFilterState {
   interestLevel: string;
   scoreRange: string;
   agentId: string;
+  /** The user who placed the calls (user id), or "all" */
+  calledBy: string;
   prospectStatus: string;
   followUp: string;
   selectedTiers?: string[]; // Array of selected tier names
@@ -31,6 +38,7 @@ interface LeadFilterBarProps {
   onResetFilters: () => void;
   campaigns: CampaignLeadStat[];
   agents: AgentLeadStat[];
+  users: UserFilterOption[];
   qualificationTiers?: QualificationTier[];
   onExportCsv: () => void;
   isExporting: boolean;
@@ -44,6 +52,7 @@ export function LeadFilterBar({
   onResetFilters,
   campaigns,
   agents,
+  users,
   qualificationTiers,
   onExportCsv,
   isExporting,
@@ -142,6 +151,14 @@ export function LeadFilterBar({
       id: "agentId",
       label: `Agent: ${agName}`,
       onRemove: () => onFilterChange({ agentId: "all" }),
+    });
+  }
+  if (filters.calledBy !== "all" && filters.calledBy) {
+    const userName = users.find((u) => u.user_id === filters.calledBy)?.user_name || filters.calledBy;
+    activeChips.push({
+      id: "calledBy",
+      label: `Called by: ${userName}`,
+      onRemove: () => onFilterChange({ calledBy: "all" }),
     });
   }
   if (filters.prospectStatus !== "all" && filters.prospectStatus) {
@@ -391,6 +408,25 @@ export function LeadFilterBar({
               {Array.from(new Map(agents.map((ag) => [ag.agent_name.trim().toLowerCase(), ag])).values()).map((ag) => (
                 <option key={ag.agent_id} value={ag.agent_id}>
                   {ag.agent_name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Called by: the user of the organization who placed the calls (campaign calls count for the campaign's creator) */}
+          <div>
+            <label className="block text-[11px] font-semibold text-[var(--color-muted)] mb-1">
+              Called by
+            </label>
+            <select
+              value={filters.calledBy}
+              onChange={(e) => onFilterChange({ calledBy: e.target.value })}
+              className="w-full px-2.5 py-1.5 text-xs bg-[var(--color-background)] border border-[var(--color-border)] rounded-[var(--radius-main,0.375rem)] text-[var(--color-text)]"
+            >
+              <option value="all">All Users</option>
+              {users.map((u) => (
+                <option key={u.user_id} value={u.user_id}>
+                  {u.user_name}
                 </option>
               ))}
             </select>
