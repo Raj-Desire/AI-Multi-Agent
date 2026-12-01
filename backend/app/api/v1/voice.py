@@ -1107,12 +1107,15 @@ async def _sonic_preview_via_engine(text: str, voice: str, language: Optional[st
     if os.getenv("PREVIEW_SONIC_VIA", "engine").strip().lower() == "direct":
         return None
     endpoint = None
-    if profile is not None and profile.source == "own":
-        # An own-key organization renders Sonic only with its own key; otherwise the caller falls back to its checks.
-        if profile.tts_engine != "cartesia" or not profile.tts_key:
+    if profile is not None:
+        voice_access = getattr(profile, "voice_access", "both")
+        if voice_access == "aura":
             return None
-        from app.voice_stack.registry import own_cartesia_endpoint
-        endpoint = own_cartesia_endpoint(profile.tts_key)
+        if profile.source == "own" and getattr(profile, "voice_engine", "managed") == "custom":
+            if not profile.tts_key:
+                return None
+            from app.voice_stack.registry import own_cartesia_endpoint
+            endpoint = own_cartesia_endpoint(profile.tts_key)
     key = f"engine:{org_id}:{voice}:{language or ''}:{speed or 1.0}:{text}"
     if key in SAMPLE_SPEECH_CACHE:
         return Response(content=SAMPLE_SPEECH_CACHE[key], media_type="audio/wav",

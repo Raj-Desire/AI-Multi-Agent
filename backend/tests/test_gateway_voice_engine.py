@@ -33,7 +33,7 @@ def test_custom_with_cartesia_voice():
 
 
 def test_custom_with_non_cartesia_voice_is_managed():
-    assert select_voice_engine(_plan("custom"), _cfg("custom", "deepgram", "aura-2-thalia-en")) == "managed"
+    assert select_voice_engine(_plan("custom"), _cfg("custom", "deepgram", "aura-2-thalia-en")) == "custom"
 
 
 def test_engine_of_clients():

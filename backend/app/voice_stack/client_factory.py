@@ -13,16 +13,18 @@ logger = logging.getLogger(__name__)
 _NOT_CONFIGURED = "Voice engine is not configured for this organization"
 
 MODEL_SETUP_INCOMPLETE = "model_setup_incomplete"
-BLOCKED_MESSAGE = "Voice plan setup incomplete for this organization. Ask your administrator to finish the model setup."
+BLOCKED_MESSAGE = "Voice plan setup incomplete for this organization. Ask your administrator to finish the voice and model setup."
 BLOCKED_OUTCOME = "BLOCKED_MODEL_SETUP"
 
 
 def economy_blocked_reason(profile: ResolvedVoiceProfile) -> Optional[str]:
-    """A neutral reason code when the organization is on the Economy plan but has no language model settings of its
-    own (endpoint, key and deployment); None otherwise. Such an organization may not make or take calls: there is no
-    fallback to Standard, which would run on the platform's credits."""
+    """A neutral reason code when the organization is on the Economy plan but is missing required settings
+    (its own language model settings, or a Cartesia key when Cartesia voices are enabled); None otherwise."""
     if getattr(profile, "voice_engine", "managed") != "custom":
         return None
+    voice_access = getattr(profile, "voice_access", "both")
+    if voice_access in ("cartesia", "both") and not getattr(profile, "tts_key", None):
+        return MODEL_SETUP_INCOMPLETE
     if profile.llm_endpoint and profile.llm_api_key and profile.llm_deployment:
         return None
     return MODEL_SETUP_INCOMPLETE
@@ -85,16 +87,9 @@ async def build_voice_client(
 
 
 def select_voice_engine(profile: ResolvedVoiceProfile, agent_config: Any) -> str:
-    """The organization's voice plan decides: "custom" (Economy) only when the plan is Economy and the agent's
-    voice is Cartesia; otherwise "managed" (Standard). The agent's own voice_engine field is not consulted."""
-    if getattr(profile, "voice_engine", "managed") != "custom":
-        return "managed"
-    voice = getattr(agent_config, "voice", None)
-    if voice is None:
-        return "managed"
-    provider = getattr(voice, "provider", None)
-    voice_id = getattr(voice, "voice", None)
-    return "custom" if is_cartesia_voice(provider, voice_id) else "managed"
+    """The organization's voice plan decides: "custom" (Economy) or "managed" (Standard).
+    Both plans support Aura and Cartesia voices; the agent's own voice_engine field is not consulted."""
+    return "custom" if getattr(profile, "voice_engine", "managed") == "custom" else "managed"
 
 
 def engine_of(client: Any) -> str:

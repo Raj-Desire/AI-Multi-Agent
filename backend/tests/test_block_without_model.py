@@ -77,7 +77,7 @@ def test_message_is_neutral():
 # ---------------------------------------------------------------- other fallbacks unchanged
 def test_non_cartesia_voice_still_falls_back_to_standard():
     cfg = SimpleNamespace(voice=SimpleNamespace(provider="deepgram", voice="aura-2-thalia-en"))
-    assert select_voice_engine(_profile("custom", **LLM), cfg) == "managed"
+    assert select_voice_engine(_profile("custom", **LLM), cfg) == "custom"
 
 
 def test_old_python_still_falls_back_to_standard(monkeypatch):

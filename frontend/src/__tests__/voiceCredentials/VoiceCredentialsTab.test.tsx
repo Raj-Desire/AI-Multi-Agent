@@ -158,19 +158,19 @@ describe("VoiceCredentialsTab", () => {
     expect(screen.queryByLabelText("Voice plan")).toBeNull();
   });
 
-  it("engine change asks for confirmation and cancel sends no request", async () => {
-    setup(profile({ tts_engine: "aura" }));
+  it("allowed voices change asks for confirmation and cancel sends no request", async () => {
+    setup(profile({ voice_access: "aura" }));
     render(<VoiceCredentialsTab organizationId="org1" canManage />);
-    fireEvent.change(await screen.findByLabelText("Engine"), { target: { value: "cartesia" } });
+    fireEvent.change(await screen.findByLabelText("Allowed voices"), { target: { value: "cartesia" } });
     expect(screen.getByRole("alertdialog", { name: "Confirm change" })).toBeInTheDocument();
     expect(screen.getByText(/live agents/i)).toBeInTheDocument();
     expect(calls("PUT")).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "Cancel change" }));
     expect(calls("PUT")).toHaveLength(0);
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Engine"), { target: { value: "cartesia" } });
+    fireEvent.change(screen.getByLabelText("Allowed voices"), { target: { value: "cartesia" } });
     fireEvent.click(screen.getByRole("button", { name: "Confirm change" }));
-    await waitFor(() => expect(JSON.parse(calls("PUT")[0][1].body)).toEqual({ tts_engine: "cartesia" }));
+    await waitFor(() => expect(JSON.parse(calls("PUT")[0][1].body)).toEqual({ voice_access: "cartesia" }));
   });
 
   it("credential mode change asks for confirmation", async () => {
@@ -183,17 +183,17 @@ describe("VoiceCredentialsTab", () => {
     await waitFor(() => expect(JSON.parse(calls("PUT")[0][1].body)).toEqual({ credential_mode: "platform" }));
   });
 
-  it("engine dropdown shows the chosen engine while confirming and the dialog names both engines", async () => {
-    setup(profile({ tts_engine: "aura" }));
+  it("allowed voices dropdown shows the chosen option while confirming and the dialog names both", async () => {
+    setup(profile({ voice_engine: "custom", voice_access: "aura" }));
     render(<VoiceCredentialsTab organizationId="org1" canManage />);
-    const select = (await screen.findByLabelText("Engine")) as HTMLSelectElement;
+    const select = (await screen.findByLabelText("Allowed voices")) as HTMLSelectElement;
     fireEvent.change(select, { target: { value: "cartesia" } });
-    expect((screen.getByLabelText("Engine") as HTMLSelectElement).value).toBe("cartesia");
+    expect((screen.getByLabelText("Allowed voices") as HTMLSelectElement).value).toBe("cartesia");
     const dialog = screen.getByRole("alertdialog", { name: "Confirm change" });
-    expect(dialog.textContent).toMatch(/from Aura to Cartesia/i);
+    expect(dialog.textContent).toMatch(/from Aura Only to Cartesia Only/i);
     expect(dialog.textContent).toMatch(/voice key/i);
     fireEvent.click(screen.getByRole("button", { name: "Cancel change" }));
-    expect((screen.getByLabelText("Engine") as HTMLSelectElement).value).toBe("aura");
+    expect((screen.getByLabelText("Allowed voices") as HTMLSelectElement).value).toBe("aura");
   });
 
   it("credential mode dialog names both modes", async () => {

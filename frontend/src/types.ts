@@ -1567,6 +1567,7 @@ export interface CalendarEvent {
 
 // ---- Per-organization voice credentials (masked views; key values are never returned by the API) ----
 export type VoiceEngineId = "aura" | "cartesia";
+export type VoiceAccessId = "both" | "aura" | "cartesia";
 export type KeySlotName = "engine" | "tts";
 
 export interface KeySlotView {
@@ -1599,6 +1600,7 @@ export interface VoiceProfile {
   org_name?: string;
   configured: boolean;
   tts_engine: VoiceEngineId | null;
+  voice_access?: VoiceAccessId;
   credential_mode: "platform" | "own";
   allow_org_edit: boolean;
   /** Voice plan of the organization: "managed" = Standard, "custom" = Economy. */

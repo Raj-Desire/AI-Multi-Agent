@@ -56,6 +56,7 @@ def _llm_view(slot: LlmSlot) -> Dict:
 def _view(creds: VoiceCredentials) -> Dict:
     return {
         "tts_engine": creds.tts_engine,
+        "voice_access": creds.voice_access,
         "credential_mode": creds.credential_mode,
         "allow_org_edit": creds.allow_org_edit,
         "voice_engine": creds.voice_engine,
@@ -131,6 +132,7 @@ class VoiceCredentialsService:
         *,
         actor_id: str,
         tts_engine: Optional[str] = None,
+        voice_access: Optional[Literal["both", "aura", "cartesia"]] = None,
         credential_mode: Optional[str] = None,
         engine_key: Optional[str] = None,
         tts_key: Optional[str] = None,
@@ -147,8 +149,15 @@ class VoiceCredentialsService:
             creds.voice_engine = voice_engine
             creds.custom_pipeline_enabled = voice_engine == "custom"
             changed.append("voice_engine")
+        if voice_access is not None:
+            creds.voice_access = voice_access
+            if voice_access in ("aura", "cartesia"):
+                creds.tts_engine = voice_access
+            changed.append("voice_access")
         if tts_engine is not None:
             creds.tts_engine = tts_engine  # type: ignore[assignment]
+            if voice_access is None and tts_engine in ("aura", "cartesia"):
+                creds.voice_access = tts_engine  # type: ignore[assignment]
             changed.append("tts_engine")
         if credential_mode is not None:
             creds.credential_mode = credential_mode  # type: ignore[assignment]

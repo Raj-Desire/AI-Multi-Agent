@@ -32,9 +32,13 @@ class LlmSlot(BaseModel):
         return bool(self.endpoint and self.encrypted_api_key and self.deployment)
 
 
+VoiceAccess = Literal["both", "aura", "cartesia"]
+
+
 class VoiceCredentials(BaseModel):
     organization_id: str
     tts_engine: Literal["aura", "cartesia"] = "aura"
+    voice_access: VoiceAccess = "both"
     credential_mode: Literal["platform", "own"] = "own"
     engine: KeySlot = Field(default_factory=KeySlot)
     tts: KeySlot = Field(default_factory=KeySlot)
@@ -49,18 +53,28 @@ class VoiceCredentials(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _migrate_legacy_flag(cls, data):
-        if isinstance(data, dict) and "voice_engine" not in data:
-            data = {**data, "voice_engine": "custom" if data.get("custom_pipeline_enabled") else "managed"}
+        if isinstance(data, dict):
+            if "voice_engine" not in data:
+                data = {**data, "voice_engine": "custom" if data.get("custom_pipeline_enabled") else "managed"}
+            if "voice_access" not in data:
+                ve = data.get("voice_engine", "managed")
+                legacy_tts = data.get("tts_engine")
+                # Legacy Economy orgs were locked to their single tts_engine; Standard orgs support both.
+                inferred_access = legacy_tts if (ve == "custom" and legacy_tts in ("aura", "cartesia")) else "both"
+                data = {**data, "voice_access": inferred_access}
         return data
 
     @model_validator(mode="after")
     def _sync_legacy_flag(self):
         self.custom_pipeline_enabled = self.voice_engine == "custom"
+        if self.voice_access in ("aura", "cartesia"):
+            self.tts_engine = self.voice_access
         return self
 
 
 class ResolvedVoiceProfile(BaseModel):
     tts_engine: str
+    voice_access: VoiceAccess = "both"
     engine_key: str
     tts_key: Optional[str] = None
     source: Literal["own", "platform"]

@@ -292,9 +292,13 @@ export function VoiceCredentialsTab({ organizationId, canManage }: VoiceCredenti
 
   const slots: Record<KeySlotName, KeySlotView> = { engine: profile.engine || EMPTY_SLOT, tts: profile.tts || EMPTY_SLOT };
   const engine = profile.tts_engine;
-  const engineLabel = engine ? ADMIN_ENGINE_LABEL[engine] : "Platform default";
-  // The voice key only exists for engines that use a separate voice service
-  const visibleSlots: KeySlotName[] = engine === "cartesia" || slots.tts.configured ? ["engine", "tts"] : ["engine"];
+  const isEconomy = profile.voice_engine === "custom";
+  const voiceAccess = profile.voice_access ?? (isEconomy ? (engine ?? "cartesia") : "both");
+  const ACCESS_LABEL: Record<string, string> = { both: "Both (Aura & Cartesia)", aura: "Aura Only", cartesia: "Cartesia Only" };
+  const engineLabel = ACCESS_LABEL[voiceAccess] || "Both (Aura & Cartesia)";
+  // Cartesia key is only needed in Economy when Cartesia voices are enabled (Standard uses Deepgram's built-in Cartesia).
+  const needsCartesiaKey = isEconomy && (voiceAccess === "cartesia" || voiceAccess === "both");
+  const visibleSlots: KeySlotName[] = needsCartesiaKey || slots.tts.configured ? ["engine", "tts"] : ["engine"];
   const mayEditKeys = canManage;
 
   const slotRow = (name: KeySlotName) => {
@@ -399,19 +403,6 @@ export function VoiceCredentialsTab({ organizationId, canManage }: VoiceCredenti
       {canManage && (
         <div className="flex flex-wrap items-center gap-3">
           <label className="text-xs text-[var(--color-heading)] flex items-center gap-2">
-            Engine
-            <select
-              value={change?.tts_engine ?? engine ?? ""}
-              disabled={busy}
-              onChange={(e) => e.target.value && e.target.value !== engine && setChange({ tts_engine: e.target.value })}
-              className="h-8 px-2 text-xs bg-[var(--color-surface)] border border-[var(--color-border)] rounded text-[var(--color-heading)]"
-            >
-              {!engine && <option value="">Not chosen</option>}
-              <option value="aura">Aura</option>
-              <option value="cartesia">Cartesia</option>
-            </select>
-          </label>
-          <label className="text-xs text-[var(--color-heading)] flex items-center gap-2">
             Voice plan
             <select
               value={profile.voice_engine ?? "managed"}
@@ -421,6 +412,19 @@ export function VoiceCredentialsTab({ organizationId, canManage }: VoiceCredenti
             >
               <option value="managed">Standard</option>
               <option value="custom">Economy</option>
+            </select>
+          </label>
+          <label className="text-xs text-[var(--color-heading)] flex items-center gap-2">
+            Allowed voices
+            <select
+              value={change?.voice_access ?? voiceAccess}
+              disabled={busy}
+              onChange={(e) => e.target.value && e.target.value !== voiceAccess && setChange({ voice_access: e.target.value })}
+              className="h-8 px-2 text-xs bg-[var(--color-surface)] border border-[var(--color-border)] rounded text-[var(--color-heading)]"
+            >
+              <option value="both">Both (Aura &amp; Cartesia)</option>
+              <option value="aura">Aura Only</option>
+              <option value="cartesia">Cartesia Only</option>
             </select>
           </label>
           <label className="text-xs text-[var(--color-heading)] flex items-center gap-2">
@@ -440,8 +444,8 @@ export function VoiceCredentialsTab({ organizationId, canManage }: VoiceCredenti
 
       {canManage && (
         <ul className="text-[11px] text-[var(--color-muted)] space-y-0.5">
-          <li>Standard: managed real-time voice assistant.</li>
-          <li>Economy: lower-cost own pipeline, needs a Cartesia voice setup (no Aura voices).</li>
+          <li>Standard: managed real-time voice assistant (supports both Aura and Cartesia with one voice engine key).</li>
+          <li>Economy: lower-cost own pipeline (STT + your language model + Aura or Cartesia voice).</li>
         </ul>
       )}
 
@@ -450,11 +454,13 @@ export function VoiceCredentialsTab({ organizationId, canManage }: VoiceCredenti
           <p className="text-xs text-[var(--color-heading)]">
             {"voice_engine" in change
               ? `Change the voice plan to ${change.voice_engine === "custom" ? "Economy" : "Standard"}? Every agent and campaign of this organization will use it.`
+              : "voice_access" in change
+              ? `Change allowed voices from ${ACCESS_LABEL[voiceAccess] ?? voiceAccess} to ${ACCESS_LABEL[change.voice_access] ?? change.voice_access}?`
               : "tts_engine" in change
               ? `Change the voice engine from ${engine ? ADMIN_ENGINE_LABEL[engine] : "Platform default"} to ${ADMIN_ENGINE_LABEL[change.tts_engine as VoiceEngineId]}?`
               : `Change credentials from ${MODE_LABEL[profile.credential_mode]} to ${MODE_LABEL[change.credential_mode as "own" | "platform"]}?`}
             {" "}Switching can affect live agents and calls in progress for this organization.
-            {"tts_engine" in change && change.tts_engine === "cartesia" && " This organization will also need a Cartesia voice key before it can take calls."}
+            {isEconomy && "voice_access" in change && (change.voice_access === "cartesia" || change.voice_access === "both") && " This organization will also need a Cartesia voice key before it can take Cartesia calls."}
           </p>
           <div className="flex gap-2">
             <Button size="sm" variant="danger" disabled={busy} onClick={() => { const body = change; setChange(null); run(() => put(body)); }}>

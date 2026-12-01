@@ -120,10 +120,15 @@ export const SuperAdminPanel: React.FC = () => {
           admin_email: adminEmail,
           admin_password: adminPassword,
           market: orgMarket,
-          tts_engine: orgVoice.engine,
+          voice_engine: orgVoice.voiceEngine,
+          voice_access: orgVoice.voiceAccess,
           import_platform_keys: orgVoice.importPlatform,
           ...(orgVoice.engineKey ? { engine_key: orgVoice.engineKey } : {}),
-          ...(orgVoice.engine === "cartesia" && orgVoice.ttsKey ? { tts_key: orgVoice.ttsKey } : {}),
+          ...(orgVoice.voiceEngine === "custom" &&
+          (orgVoice.voiceAccess === "cartesia" || orgVoice.voiceAccess === "both") &&
+          orgVoice.ttsKey
+            ? { tts_key: orgVoice.ttsKey }
+            : {}),
         }),
       });
 

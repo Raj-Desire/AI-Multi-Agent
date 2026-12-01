@@ -39,6 +39,7 @@ def _own(enabled, mode="own"):
         organization_id="o",
         credential_mode=mode,
         engine=KeySlot(encrypted_api_key=encrypt_token("k1"), status="valid"),
+        tts=KeySlot(encrypted_api_key=encrypt_token("t1"), status="valid"),
         custom_pipeline_enabled=enabled,
     )
 

@@ -40,6 +40,8 @@ class CreateOrganizationPayload(BaseModel):
     # Voice engine for this organization. Keys are write-only; no length/format constraints here so a
     # validation error can never echo a key back (the service trims and ignores blank values).
     tts_engine: Literal["aura", "cartesia"] = "aura"
+    voice_access: Optional[Literal["both", "aura", "cartesia"]] = None
+    voice_engine: Literal["managed", "custom"] = "managed"
     engine_key: Optional[str] = Field(None, repr=False)
     tts_key: Optional[str] = Field(None, repr=False)
     import_platform_keys: bool = False
@@ -256,7 +258,15 @@ async def create_organization_and_admin(
             organization_id=org_id, provider=MARKET_PROVIDER[payload.market], market=payload.market))
         actor_id = str(current_user.get("id") or "superadmin")
         # Always "own": the org stays blocked until its required keys are valid.
-        await voice_service.save(org_id, actor_id=actor_id, tts_engine=payload.tts_engine, credential_mode="own")
+        effective_access = payload.voice_access or ("both" if payload.voice_engine == "managed" else payload.tts_engine)
+        await voice_service.save(
+            org_id,
+            actor_id=actor_id,
+            tts_engine=payload.tts_engine,
+            voice_access=effective_access,
+            voice_engine=payload.voice_engine,
+            credential_mode="own",
+        )
         if payload.import_platform_keys:
             await voice_service.import_platform(org_id, actor_id=actor_id)
         if payload.engine_key or payload.tts_key:

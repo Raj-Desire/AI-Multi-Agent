@@ -61,11 +61,15 @@ class VoiceCredentialResolver:
 
     @staticmethod
     def _platform_profile(
-        tts_engine: str = "aura", custom_allowed: Optional[bool] = None, llm: Optional[dict] = None
+        tts_engine: str = "aura",
+        custom_allowed: Optional[bool] = None,
+        llm: Optional[dict] = None,
+        voice_access: str = "both",
     ) -> ResolvedVoiceProfile:
         custom = custom_pipeline_default_enabled() if custom_allowed is None else custom_allowed
         return ResolvedVoiceProfile(
             tts_engine=tts_engine,
+            voice_access=voice_access,  # type: ignore[arg-type]
             engine_key=(os.getenv("DEEPGRAM_API_KEY") or "").strip(),
             tts_key=(os.getenv("CARTESIA_API_KEY") or "").strip() or None,
             source="platform",
@@ -83,16 +87,24 @@ class VoiceCredentialResolver:
         if creds is None:
             return self._platform_profile()
         if creds.credential_mode == "platform":
-            return self._platform_profile(creds.tts_engine, creds.voice_engine == "custom", _llm_fields(creds))
+            return self._platform_profile(
+                creds.tts_engine,
+                creds.voice_engine == "custom",
+                _llm_fields(creds),
+                creds.voice_access,
+            )
 
         engine_key = _slot_key(creds.engine)
         if not engine_key:
             raise VoiceCredentialsMissing(_NOT_CONFIGURED)
         tts_key = _slot_key(creds.tts) or None
-        if creds.tts_engine == "cartesia" and require_tts and not tts_key:
+        # Standard (managed) uses Deepgram's built-in Cartesia integration, so only Economy + Cartesia needs a Cartesia key.
+        needs_tts_key = creds.voice_engine == "custom" and creds.voice_access in ("cartesia", "both")
+        if needs_tts_key and require_tts and not tts_key:
             raise VoiceCredentialsMissing(_NOT_CONFIGURED)
         return ResolvedVoiceProfile(
             tts_engine=creds.tts_engine,
+            voice_access=creds.voice_access,
             engine_key=engine_key,
             tts_key=tts_key,
             source="own",

@@ -29,6 +29,7 @@ def get_voice_service() -> VoiceCredentialsService:
 class SuperadminProfilePayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
     tts_engine: Optional[Literal["aura", "cartesia"]] = None
+    voice_access: Optional[Literal["both", "aura", "cartesia"]] = None
     credential_mode: Optional[Literal["platform", "own"]] = None
     engine_key: Optional[str] = Field(None, repr=False)
     tts_key: Optional[str] = Field(None, repr=False)
@@ -59,6 +60,7 @@ def _legacy_view() -> Dict[str, Any]:
     return {
         "configured": False,
         "tts_engine": None,
+        "voice_access": "both",
         "credential_mode": "platform",
         "allow_org_edit": False,
         "voice_engine": "custom" if custom_pipeline_default_enabled() else "managed",

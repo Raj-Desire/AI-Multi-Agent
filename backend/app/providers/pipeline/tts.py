@@ -317,3 +317,101 @@ class StreamingTTS:
                 pass
         for q in list(self._queues.values()):
             q.put_nowait(_Failed())
+
+
+class DeepgramStreamingTTS:
+    """Streaming Aura / Flux text-to-speech client (Deepgram /v1/speak or /v2/speak, 8 kHz mu-law)."""
+
+    def __init__(
+        self,
+        api_key: str,
+        *,
+        model: str,
+        version: Optional[str] = None,
+        transport: Optional[httpx.AsyncBaseTransport] = None,
+        chunk_ms: int = 40,
+        timeout_s: float = IDLE_TIMEOUT_S,
+    ):
+        self._api_key = api_key.strip()
+        self._model = model
+        self._version = version
+        self._transport = transport
+        self._chunk_bytes = max(1, chunk_ms * _BYTES_PER_MS)
+        self._timeout_s = timeout_s
+        self._cancelled: Set[str] = set()
+        self._closing = False
+        self._client: Optional[httpx.AsyncClient] = None
+        self._log_guard: Optional[LogGuard] = None
+
+    def _speak_url(self) -> str:
+        is_flux = self._version == "v2" or "flux" in self._model.lower()
+        path = "v2/speak" if is_flux else "v1/speak"
+        return f"https://api.deepgram.com/{path}?model={self._model}&encoding=mulaw&sample_rate=8000&container=none"
+
+    def _get_client(self) -> httpx.AsyncClient:
+        if self._client is None or self._client.is_closed:
+            if self._log_guard is None:
+                self._log_guard = guard_connection_logs(self._api_key)
+            self._client = httpx.AsyncClient(
+                transport=self._transport,
+                timeout=httpx.Timeout(connect=5.0, read=self._timeout_s, write=5.0, pool=5.0),
+                limits=httpx.Limits(max_keepalive_connections=2, keepalive_expiry=60.0),
+            )
+        return self._client
+
+    async def cancel(self, context_id: str) -> None:
+        self._cancelled.add(context_id)
+
+    async def speak(self, text: str, *, context_id: str) -> AsyncIterator[bytes]:
+        if self._closing or not self._api_key:
+            raise TtsUnavailable("Voice engine service unavailable")
+        self._cancelled.discard(context_id)
+        client = self._get_client()
+        buf = b""
+        got_audio = False
+        try:
+            async with client.stream(
+                "POST",
+                self._speak_url(),
+                json={"text": text},
+                headers={"Authorization": f"Token {self._api_key}"},
+            ) as resp:
+                if resp.status_code != 200:
+                    logger.warning("[Speaking] Deepgram TTS failed (status %s)", resp.status_code)
+                    raise TtsUnavailable("Voice engine service unavailable")
+                async for chunk in resp.aiter_bytes():
+                    if context_id in self._cancelled or self._closing:
+                        return
+                    if not chunk:
+                        continue
+                    buf += chunk
+                    while len(buf) >= self._chunk_bytes:
+                        out, buf = buf[: self._chunk_bytes], buf[self._chunk_bytes :]
+                        got_audio = True
+                        yield out
+            if buf and context_id not in self._cancelled and not self._closing:
+                got_audio = True
+                yield buf
+            if not got_audio:
+                raise TtsUnavailable("Voice engine service unavailable")
+        except TtsUnavailable:
+            raise
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[Speaking] Deepgram TTS error (%s)", type(exc).__name__)
+            raise TtsUnavailable("Voice engine service unavailable") from None
+        finally:
+            self._cancelled.discard(context_id)
+
+    async def close(self) -> None:
+        self._closing = True
+        client, self._client = self._client, None
+        guard, self._log_guard = self._log_guard, None
+        if guard is not None:
+            guard.release()
+        if client is not None and not client.is_closed:
+            try:
+                await client.aclose()
+            except Exception:  # noqa: BLE001
+                pass

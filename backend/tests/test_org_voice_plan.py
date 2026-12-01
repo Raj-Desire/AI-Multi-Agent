@@ -67,8 +67,8 @@ async def test_plan_managed_builds_standard_even_if_agent_says_custom(stored):
 
 
 def test_plan_custom_with_non_cartesia_voice_falls_back_to_standard():
-    assert select_voice_engine(_profile("custom"), _agent("custom", "deepgram", "aura-2-thalia-en")) == "managed"
-    assert select_voice_engine(_profile("custom"), SimpleNamespace(voice=None)) == "managed"
+    assert select_voice_engine(_profile("custom"), _agent("custom", "deepgram", "aura-2-thalia-en")) == "custom"
+    assert select_voice_engine(_profile("custom"), SimpleNamespace(voice=None)) == "custom"
 
 
 @pytest.mark.asyncio
@@ -104,6 +104,7 @@ async def test_resolver_carries_plan(monkeypatch, plan):
     doc = VoiceCredentials(
         organization_id="o", voice_engine=plan,
         engine=KeySlot(encrypted_api_key=encrypt_token("k1"), status="valid"),
+        tts=KeySlot(encrypted_api_key=encrypt_token("t1"), status="valid"),
     )
 
     async def fake_get(self, org_id):

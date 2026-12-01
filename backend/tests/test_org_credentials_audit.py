@@ -222,7 +222,7 @@ async def test_standard_client_uses_only_its_orgs_keys(two_orgs, tag):
     assert isinstance(client_, DeepgramVoiceAgentClient)
     assert client_.api_key == SECRETS[tag]["engine"]
     speak = build_speak_provider(await resolver.resolve_voice_profile(org), Voice(), language="gu")
-    assert speak.endpoint.headers["x-api-key"] == SECRETS[tag]["tts"]
+    assert speak.endpoint is None  # Standard uses Deepgram-managed Cartesia with no BYO endpoint
     blob = repr(client_.__dict__) + repr(speak.model_dump())
     for foreign in (*other(tag).values(), *ENV_SECRETS):
         assert foreign not in blob

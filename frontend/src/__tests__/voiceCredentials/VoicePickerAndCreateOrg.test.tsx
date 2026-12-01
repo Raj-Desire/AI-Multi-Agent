@@ -101,20 +101,22 @@ describe("create-org form", () => {
     });
   });
 
-  it("sends tts_engine and import_platform_keys", async () => {
+  it("sends voice_engine, voice_access, and import_platform_keys", async () => {
     render(<SuperAdminPanel />);
     fireEvent.click(await screen.findByRole("button", { name: /Provision|Create Organization|New Organization/i }));
     fireEvent.change(screen.getByLabelText("Organization Brand Name"), { target: { value: "Acme Co" } });
     fireEvent.change(screen.getByLabelText("Admin Full Name"), { target: { value: "Sarah Jenkins" } });
     fireEvent.change(screen.getByLabelText("Admin Email Address"), { target: { value: "a@example.com" } });
     fireEvent.change(screen.getByLabelText("Admin Password"), { target: { value: "Str0ng!Passw0rd#1" } });
-    fireEvent.click(screen.getByLabelText("Cartesia"));
+    fireEvent.click(screen.getByLabelText("Economy"));
+    fireEvent.click(screen.getByLabelText("Cartesia Only"));
     fireEvent.click(screen.getByLabelText("Import from superadmin"));
     fireEvent.click(screen.getByRole("button", { name: "Provision Organization" }));
     await waitFor(() => expect(fetchApi.mock.calls.some((c) => c[1]?.method === "POST")).toBe(true));
     const post = fetchApi.mock.calls.find((c) => c[1]?.method === "POST")!;
     const body = JSON.parse(post[1].body);
-    expect(body.tts_engine).toBe("cartesia");
+    expect(body.voice_engine).toBe("custom");
+    expect(body.voice_access).toBe("cartesia");
     expect(body.import_platform_keys).toBe(true);
     expect(body.engine_key).toBeUndefined();
   });
@@ -123,16 +125,15 @@ describe("create-org form", () => {
     render(<SuperAdminPanel />);
     fireEvent.click(await screen.findByRole("button", { name: /Provision Org/i }));
   }
-  const keyInputs = () => Array.from(document.querySelectorAll("input[type=password]")).filter((i) => (i as HTMLInputElement).id.includes("key")) as HTMLInputElement[];
 
   it("create-org form clears typed keys after cancel and reopen", async () => {
     await openForm();
-    fireEvent.click(screen.getByLabelText("Cartesia"));
+    fireEvent.click(screen.getByLabelText("Economy"));
     fireEvent.change(screen.getByLabelText("Voice engine key"), { target: { value: "secret-1" } });
     fireEvent.change(screen.getByLabelText("Cartesia voice key"), { target: { value: "secret-2" } });
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     fireEvent.click(screen.getByRole("button", { name: /Provision Org/i }));
-    fireEvent.click(screen.getByLabelText("Cartesia"));
+    fireEvent.click(screen.getByLabelText("Economy"));
     expect((screen.getByLabelText("Voice engine key") as HTMLInputElement).value).toBe("");
     expect((screen.getByLabelText("Cartesia voice key") as HTMLInputElement).value).toBe("");
   });
@@ -143,7 +144,7 @@ describe("create-org form", () => {
       return Promise.resolve(path === "/superadmin/overview" ? {} : []);
     });
     await openForm();
-    fireEvent.click(screen.getByLabelText("Cartesia"));
+    fireEvent.click(screen.getByLabelText("Economy"));
     fireEvent.change(screen.getByLabelText("Organization Brand Name"), { target: { value: "Acme Co" } });
     fireEvent.change(screen.getByLabelText("Admin Full Name"), { target: { value: "Sarah Jenkins" } });
     fireEvent.change(screen.getByLabelText("Admin Email Address"), { target: { value: "a@example.com" } });
@@ -153,6 +154,6 @@ describe("create-org form", () => {
     fireEvent.click(screen.getByRole("button", { name: "Provision Organization" }));
     await waitFor(() => expect((screen.getByLabelText("Voice engine key") as HTMLInputElement).value).toBe(""));
     expect((screen.getByLabelText("Cartesia voice key") as HTMLInputElement).value).toBe("");
-    expect((screen.getByLabelText("Cartesia") as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText("Economy") as HTMLInputElement).checked).toBe(true);
   });
 });

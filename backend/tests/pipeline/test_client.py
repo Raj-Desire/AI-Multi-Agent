@@ -515,8 +515,12 @@ async def test_preplayed_greeting_history_is_seeded_and_not_spoken():
 async def test_non_sonic_voice_rejected_with_neutral_error():
     c = PipelineVoiceClient(profile=profile(), stt=FakeSTT(), llm=FakeLLM(), tts=FakeTTS())
     with pytest.raises(ValueError) as e:
-        await c.connect_and_configure(settings(speak_type="deepgram"))
+        await c.connect_and_configure(settings(speak_type="elevenlabs"))
     assert no_vendor(str(e.value))
+    # Aura / Flux (deepgram) is now supported by Economy too
+    c2 = PipelineVoiceClient(profile=profile(), stt=FakeSTT(), llm=FakeLLM(), tts=FakeTTS())
+    assert await c2.connect_and_configure(settings(speak_type="deepgram")) is True
+    await c2.close()
 
 
 @pytest.mark.asyncio

@@ -58,18 +58,25 @@ def build_speak_provider(
     *,
     language: Optional[str],
 ) -> DeepgramSpeakConfig:
-    """Speak config for the agent's voice. Own-key orgs are held to their engine and use their own Cartesia key."""
+    """Speak config for the agent's voice.
+
+    Standard (managed) uses Deepgram's built-in Aura and Cartesia integrations with no BYO Cartesia endpoint.
+    Orgs restricted by voice_access ("aura" or "cartesia") are held to their allowed engine.
+    """
     voice_model = voice.voice or DEFAULT_AURA_VOICE
     raw_provider = getattr(voice, "provider", "deepgram") or "deepgram"
     is_cartesia = is_cartesia_voice(raw_provider, voice_model)
     own = profile is not None and profile.source == "own"
+    voice_access = getattr(profile, "voice_access", "both") if profile is not None else "both"
 
-    if own:
-        wants_cartesia = profile.tts_engine == "cartesia"
-        if wants_cartesia != is_cartesia:
-            voice_model = DEFAULT_CARTESIA_VOICE if wants_cartesia else DEFAULT_AURA_VOICE
-            is_cartesia = wants_cartesia
-            voice = None  # saved model/version/speed belong to the other engine
+    if voice_access == "cartesia" and not is_cartesia:
+        voice_model = DEFAULT_CARTESIA_VOICE
+        is_cartesia = True
+        voice = None  # saved model/version/speed belong to the other engine
+    elif voice_access == "aura" and is_cartesia:
+        voice_model = DEFAULT_AURA_VOICE
+        is_cartesia = False
+        voice = None
 
     def _attr(name: str, default: Any = None) -> Any:
         return getattr(voice, name, default) if voice is not None else default
@@ -79,7 +86,8 @@ def build_speak_provider(
         if not sonic_model_id or sonic_model_id in ["flux", "aura", "deepgram", "v1", "v2"] or sonic_model_id.startswith("sonic-3.5"):
             # Agents saved with the older Sonic 3.5 model move to 3.6 without needing a re-save.
             sonic_model_id = "sonic-3.6"
-        byo = own and profile.tts_engine == "cartesia" and bool(profile.tts_key)
+        is_custom_engine = profile is not None and getattr(profile, "voice_engine", "managed") == "custom"
+        byo = own and is_custom_engine and bool(profile.tts_key)
         speak_provider = DeepgramSpeakProvider(
             type="cartesia",
             model=None,
@@ -90,9 +98,7 @@ def build_speak_provider(
             # Speed is documented for the managed variant only.
             speed=None if byo else float(_attr("speed", 1.0) or 1.0),
         )
-        endpoint = None
-        if byo:
-            endpoint = own_cartesia_endpoint(profile.tts_key)
+        endpoint = own_cartesia_endpoint(profile.tts_key) if byo else None
         return DeepgramSpeakConfig(provider=speak_provider, endpoint=endpoint)
 
     # Only Flux voices take a version. A saved "v2" (the config default) sent with an Aura voice is refused by the

@@ -21,6 +21,44 @@ def apply_voice_engine_policy(role: str, incoming: str, existing: Optional[str])
     return existing or "managed"
 
 
+_ENGINE_LABELS = {"aura": "Aura", "cartesia": "Sonic"}
+
+
+async def align_voice_with_org_plan(org_id: Optional[str], config: AgentConfiguration) -> None:
+    """Makes what is saved match what a call will use.
+
+    An organization on its own keys is held to one voice engine. A voice from the other engine used to save fine and
+    then be swapped for a default English voice when the call started, so the agent sounded different (and a Gujarati
+    greeting was read by an English voice). Such a save is now refused with the reason. The agent's primary language
+    follows its voice language, since that is the language the call opens in.
+    """
+    voice = getattr(config, "voice", None)
+    if voice is not None and org_id and org_id != "global":
+        try:
+            from app.voice_stack.resolver import VoiceCredentialResolver
+            from app.voice_stack.registry import is_cartesia_voice
+            profile = await VoiceCredentialResolver().resolve(org_id, require_tts=False)
+        except Exception:
+            profile = None  # no stored plan or a lookup problem: nothing to hold the agent to
+        voice_access = getattr(profile, "voice_access", "both") if profile is not None else "both"
+        if profile is not None and voice_access in _ENGINE_LABELS:
+            chose_sonic = is_cartesia_voice(getattr(voice, "provider", None), getattr(voice, "voice", None))
+            if chose_sonic != (voice_access == "cartesia"):
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        f"This organization's voice plan uses {_ENGINE_LABELS[voice_access]} voices only. "
+                        f"Choose an {_ENGINE_LABELS[voice_access]} voice, or ask your platform administrator "
+                        f"to switch the organization to {'Aura' if chose_sonic else 'Sonic'} voices."
+                    ),
+                )
+        spoken = (getattr(voice, "language", None) or "").split("-")[0].split("_")[0].strip().lower()
+        lang_cfg = getattr(config, "language", None)
+        if spoken and lang_cfg is not None:
+            lang_cfg.primary = spoken
+            lang_cfg.secondary = [c for c in (lang_cfg.secondary or []) if c != spoken]
+
+
 class AgentService:
     def __init__(self, agent_repo: Optional[AgentRepository] = None):
         self.agent_repo = agent_repo or AgentRepository()
@@ -86,6 +124,7 @@ class AgentService:
             config.scope = "ORGANIZATION"
             config.organization_id = ctx.organization_id
 
+        await align_voice_with_org_plan(org_id, config)
         config.voice_engine = apply_voice_engine_policy(ctx.role, config.voice_engine, None)
         config.owner_user_id = ctx.user_id
         config.created_by = ctx.user_id
@@ -139,6 +178,7 @@ class AgentService:
         payload.agent_id = agent_id
         payload.organization_id = existing.organization_id
         payload.scope = existing.scope
+        await align_voice_with_org_plan(existing.organization_id or ctx.organization_id, payload)
         payload.voice_engine = apply_voice_engine_policy(ctx.role, payload.voice_engine, existing.voice_engine)
         return await self.agent_repo.update(
             agent_id=agent_id,

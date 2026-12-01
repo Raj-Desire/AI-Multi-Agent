@@ -430,10 +430,11 @@ export function Step3VoiceLanguage({
   });
   useEffect(() => {
     const p = viewerProfile;
-    if (!p || p.credential_mode !== "own") return;
-    const lock = p.tts_engine === "cartesia" ? "sonic" : p.tts_engine === "aura" ? "flux" : null;
+    if (!p) return;
+    const access = p.voice_access ?? (p.credential_mode === "own" ? (p.tts_engine ?? "both") : "both");
+    const lock = access === "cartesia" ? "sonic" : access === "aura" ? "flux" : null;
+    setEngineLock(lock);
     if (lock) {
-      setEngineLock(lock);
       setSelectedEngine(lock);
       // A never-saved agent (no agent_id yet) still carries the factory Aura default; start it on the org's engine
       // instead of showing a "voice unavailable" notice. Saved agents are never changed silently.
@@ -603,7 +604,12 @@ export function Step3VoiceLanguage({
 
   // Renders a voice sample (real text-to-speech, billed by the voice vendor per character) and keeps it in memory.
   // Only call this when the user asks to hear a voice: never on hover, load, selection or language change.
-  const prefetchVoiceSample = async (voiceId: string, customText?: string, explicitLang?: string): Promise<string | undefined> => {
+  const prefetchVoiceSample = async (
+    voiceId: string,
+    customText?: string,
+    explicitLang?: string,
+    throwOnError = false,
+  ): Promise<string | undefined> => {
     const voiceObj =
       sonicVoices.find((v) => v.id === voiceId) ||
       POPULAR_SONIC_VOICES.find((v) => v.id === voiceId) ||
@@ -649,13 +655,20 @@ export function Step3VoiceLanguage({
         })
       });
 
-      if (!response.ok) return undefined;
+      if (!response.ok) {
+        if (throwOnError) {
+          const errBody = await response.json().catch(() => null);
+          throw new Error(errBody?.detail || "Failed to load voice audio preview.");
+        }
+        return undefined;
+      }
 
       const blob = await response.blob();
       const audioUrl = URL.createObjectURL(blob);
       audioBlobCacheRef.current.set(cacheKey, audioUrl);
       return audioUrl;
-    } catch {
+    } catch (err) {
+      if (throwOnError) throw err;
       return undefined;
     }
   };
@@ -708,7 +721,7 @@ export function Step3VoiceLanguage({
       const cacheKey = `${voiceId}:${targetLang}:${sampleText}`;
       let audioUrl = audioBlobCacheRef.current.get(cacheKey);
       if (!audioUrl) {
-        audioUrl = await prefetchVoiceSample(voiceId, sampleText, targetLang);
+        audioUrl = await prefetchVoiceSample(voiceId, sampleText, targetLang, true);
       }
 
       if (!audioUrl) {
@@ -1688,6 +1701,19 @@ export function Step3VoiceLanguage({
               </div>
             )}
           </div>
+          {(() => {
+            if (selectedEngine === "sonic") return null;
+            const cfgLang = (agentData.voice?.language || "en").split("-")[0].toLowerCase();
+            const isAura2 = selectedVoiceId.startsWith("aura-2-");
+            const supported = isAura2 ? ["en", "es", "fr", "de", "it", "ja"].includes(cfgLang) : cfgLang === "en";
+            if (supported) return null;
+            const langLabel = SUPPORTED_LANGUAGES.find((l) => l.code === cfgLang)?.label || cfgLang;
+            return (
+              <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                The selected Aura/Flux voice only speaks English. Switch to a Sonic voice to speak and preview in {langLabel}, or change the language to English.
+              </p>
+            );
+          })()}
         </div>
       </div>
 

@@ -32,7 +32,7 @@ from app.providers.pipeline.llm import (
     AzureChatStream, Finished, LlmTimeout, LlmUnavailable, TextDelta, ToolCall, to_chat_tools,
 )
 from app.providers.pipeline.sentences import SentenceChunker
-from app.providers.pipeline.tts import StreamingTTS, TtsUnavailable
+from app.providers.pipeline.tts import DeepgramStreamingTTS, StreamingTTS, TtsUnavailable
 from app.providers.pipeline.turns import clean_transcript, is_backchannel, is_real_interruption, turn_is_complete
 from app.voice_stack.function_dispatch import answer_function_call, run_knowledge_search
 from app.models.voice_credentials import DEFAULT_LLM_API_VERSION
@@ -55,7 +55,7 @@ _CLIP_END = object()
 _CLIP_FAIL = object()
 PLAYBACK_LEAD_S = 0.3       # how far audio may be handed out ahead of real playback
 AUDIO_BYTES_PER_S = 8000     # 8 kHz mu-law, one byte per sample
-SUPPORTED_VOICE_TYPE = "cartesia"
+SUPPORTED_VOICE_TYPES = ("cartesia", "deepgram")
 _NOT_CONFIGURED = "Voice engine is not configured for this organization"
 
 Callback = Optional[Callable[..., Awaitable[Any]]]
@@ -208,7 +208,7 @@ class PipelineVoiceClient:
     async def connect_and_configure(self, settings: Any, greeting: Optional[str] = None, timeout: float = 10.0) -> bool:
         agent = settings.agent
         speak = agent.speak.provider
-        if getattr(speak, "type", None) != SUPPORTED_VOICE_TYPE:
+        if getattr(speak, "type", None) not in SUPPORTED_VOICE_TYPES:
             raise ValueError("Voice not supported by this engine")
         if self._closed:
             raise ConnectionError("Voice engine client is closed")
@@ -273,15 +273,24 @@ class PipelineVoiceClient:
             )
         if self._tts is None:
             speak = agent.speak.provider
-            voice = speak.voice if isinstance(speak.voice, dict) else {}
-            if not self._profile.tts_key or not voice.get("id") or not speak.model_id:
-                raise ValueError(_NOT_CONFIGURED)
-            self._tts = StreamingTTS(
-                self._profile.tts_key,
-                voice_id=voice["id"],
-                model_id=speak.model_id,
-                language=speak.language or "gu",
-            )
+            if getattr(speak, "type", None) == "deepgram":
+                if not self._profile.engine_key or not getattr(speak, "model", None):
+                    raise ValueError(_NOT_CONFIGURED)
+                self._tts = DeepgramStreamingTTS(
+                    self._profile.engine_key,
+                    model=speak.model,
+                    version=getattr(speak, "version", None),
+                )
+            else:
+                voice = speak.voice if isinstance(speak.voice, dict) else {}
+                if not self._profile.tts_key or not voice.get("id") or not speak.model_id:
+                    raise ValueError(_NOT_CONFIGURED)
+                self._tts = StreamingTTS(
+                    self._profile.tts_key,
+                    voice_id=voice["id"],
+                    model_id=speak.model_id,
+                    language=speak.language or "gu",
+                )
         if self._llm is None:
             # The organization's own settings only: the platform environment is never a fallback.
             p = self._profile
