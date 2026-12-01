@@ -41,6 +41,8 @@ class StreamingSTT:
         reconnect_delay_s: float = 0.2,
         lost_window_s: float = 10.0,
         keepalive_s: float = 5.0,
+        keyterms: Optional[List[str]] = None,
+        smart_format: bool = True,
     ):
         self._api_key = api_key
         self._language = language
@@ -55,6 +57,8 @@ class StreamingSTT:
         self._reconnect_delay_s = reconnect_delay_s
         self._lost_window_s = lost_window_s
         self._keepalive_s = keepalive_s
+        self._keyterms = [k.strip() for k in (keyterms or []) if k and k.strip()][:100]
+        self._smart_format = smart_format
 
         self._ws = None
         self._recv_task: Optional[asyncio.Task] = None
@@ -69,17 +73,20 @@ class StreamingSTT:
         self._log_guard: Optional[LogGuard] = None  # keeps the key out of connection logs while open
 
     def _full_url(self) -> str:
-        params = {
-            "model": self._model,
-            "language": self._language,
-            "encoding": "mulaw",
-            "sample_rate": 8000,
-            "channels": 1,
-            "interim_results": "true",
-            "vad_events": "true",
-            "endpointing": self._endpointing_ms,
-            "utterance_end_ms": self._utterance_end_ms,
-        }
+        params: List[tuple] = [
+            ("model", self._model),
+            ("language", self._language),
+            ("encoding", "mulaw"),
+            ("sample_rate", 8000),
+            ("channels", 1),
+            ("interim_results", "true"),
+            ("vad_events", "true"),
+            ("smart_format", "true" if self._smart_format else "false"),
+            ("endpointing", self._endpointing_ms),
+            ("utterance_end_ms", self._utterance_end_ms),
+        ]
+        for kt in self._keyterms:
+            params.append(("keyterm", kt))
         return f"{self._url}?{urlencode(params)}"
 
     async def _open(self) -> None:

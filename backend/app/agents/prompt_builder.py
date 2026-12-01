@@ -375,9 +375,11 @@ class VoicePromptBuilder:
                     f"[MANDATORY LANGUAGE DIRECTIVE: {eng_name.upper()} ({native_name})]\n"
                     f"- PRIMARY CONVERSATIONAL LANGUAGE: The caller expects you to converse EXCLUSIVELY in {eng_name} ({native_name}).\n"
                     f"- LIVE TOKEN GENERATION: You MUST think, comprehend, and generate every single response token directly in natural, authentic spoken {eng_name} ({native_name}).\n"
-                    f"- SPOKEN IDIOMATIC FLUENCY: Use natural everyday phrasing, polite conversational markers, and correct grammar suitable for a real telephone call (e.g. '{sample_phrase}'). When you open with an acknowledgment, use a natural {eng_name} one (for Hindi: 'हाँ जी', 'बिल्कुल', 'समझ गया') and vary it.\n"
+                    f"- SPOKEN IDIOMATIC FLUENCY: Use natural everyday phrasing, polite conversational markers, and correct grammar suitable for a real telephone call (e.g. '{sample_phrase}'). When you open with an acknowledgment, use a natural {eng_name} one (for Hindi: 'हाँ जी', 'बिल्कुल', 'समझ गया'; for Gujarati: 'ચોક્કસ', 'બિલકુલ', 'જી હા') and vary it.\n"
+                    f"- NEVER TRANSLATE LITERALLY FROM ENGLISH: Think directly in natural spoken {eng_name} the way a real native human speaks on the phone. For example, in Gujarati NEVER say robotic translations like 'હું તમને બુક કરી શકું છું', 'તમે બુક થયા છો', or 'ડિસેમ્બર બે'; instead say natural Gujarati like 'ચોક્કસ! આવતીકાલે બુધવારે, બે ડિસેમ્બરે સવારે દસ વાગ્યે તમારી સાઇટ વિઝિટ બુક કરી દીધી છે.' Also never hyphenate abbreviations like 'B-H-K' (write 'BHK').\n"
                     f"- STRICT NO-ENGLISH RULE: NEVER revert to English, reply in English, or mix English sentences when the caller speaks {eng_name}. Stay 100% in {eng_name}.\n"
-                    f"- ADAPTIVE CODE-SWITCHING: If the caller introduces bilingual loan words or code-switches (e.g. mixing everyday technical or local terms), understand them effortlessly and respond naturally in {eng_name} without breaking flow."
+                    f"- ADAPTIVE CODE-SWITCHING: If the caller introduces bilingual loan words or code-switches (e.g. mixing everyday technical or local terms), understand them effortlessly and respond naturally in {eng_name} without breaking flow.\n"
+                    f"- PHONETIC ASR TOLERANCE: Callers often mix English words into {eng_name}. Speech-to-text may write English words phonetically in {native_name} script (e.g. 'એight', 'કોમર્શિયલ', 'વોક'). Infer the intended meaning from context and NEVER echo garbled recognition words back to the caller."
                 )
 
         if lang.startswith("en") or lang == "english":

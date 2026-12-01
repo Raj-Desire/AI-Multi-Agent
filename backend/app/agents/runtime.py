@@ -203,6 +203,24 @@ class AgentRuntimeBuilder:
                 if w and w.strip() and w.strip() not in combined_keyterms:
                     combined_keyterms.append(w.strip())
 
+        # For Indian-language calls, seed high-frequency English loanwords/numbers (up to the 100-keyterm cap)
+        # so code-mixed speech ("hu daily walk karva jav chhu", "commercial", "eight") is recognized cleanly at zero extra cost.
+        if (configured_lang or "").split("-")[0] in {"gu", "hi", "mr", "ta", "te", "bn", "kn", "ml", "pa", "ur"}:
+            _CODEMIX_KEYTERMS = (
+                "yes", "no", "okay", "hello", "please", "thank you", "today", "tomorrow", "morning", "afternoon",
+                "evening", "night", "time", "date", "book", "schedule", "cancel", "confirm", "call", "number",
+                "name", "address", "location", "area", "price", "budget", "cost", "details", "information",
+                "commercial", "residential", "property", "flat", "plot", "villa", "office", "shop", "BHK",
+                "site visit", "appointment", "meeting", "daily", "walk", "work", "home", "one", "two", "three",
+                "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "hundred",
+                "thousand", "lakh", "crore", "AM", "PM",
+            )
+            for kt in _CODEMIX_KEYTERMS:
+                if len(combined_keyterms) >= 100:
+                    break
+                if kt not in combined_keyterms:
+                    combined_keyterms.append(kt)
+
         # Cap to Deepgram recommended maximum of 100 keyterms
         combined_keyterms = combined_keyterms[:100]
 

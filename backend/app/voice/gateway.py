@@ -892,7 +892,14 @@ async def run_voice_stream(websocket: WebSocket, provider: TelephonyProvider):
                 silence_timeout = max(MIN_SILENCE_SECONDS, float(configured_silence))
                 configured_hangup = getattr(runtime, "silence_hangup_delay", 6) or 6
                 hangup_delay = max(MIN_SILENCE_SECONDS, float(configured_hangup))
-                active_limit = effective_limit(runtime.maximum_call_duration or 300, real_conversation, org_credit_limit_sec)
+                user_turns = sum(1 for t in live_transcript_turns if t.get("role") == "user")
+                positive_interest = real_conversation and user_turns >= 2
+                active_limit = effective_limit(
+                    runtime.maximum_call_duration or 300,
+                    real_conversation,
+                    org_credit_limit_sec,
+                    positive_interest=positive_interest,
+                )
                 credit_limit_close = org_credit_limit_sec is not None and elapsed_call_time >= max(1.0, org_credit_limit_sec - 10)
 
                 # Default English wording is spoken in the language the call is currently in; custom text stays as written.
@@ -900,12 +907,11 @@ async def run_voice_stream(websocket: WebSocket, provider: TelephonyProvider):
                     runtime.silence_reprompt_message, runtime.conclusion_message, language_follower.tracker.current
                 )
 
-                # 0. Maximum call duration, planned around Twilio's per-minute billing (see duration_policy): the closing
-                # message starts about 11s before the limit and the call is hung up about 5s before it, so it never
-                # rolls into another billed minute. Evaluated before any speaking checks so a long agent monologue or
-                # a noisy caller cannot push the call past the limit.
+                # 0. Maximum call duration: waits for active/interested callers and in-progress agent speech,
+                # then speaks the conclusion message cleanly before hanging up.
                 if not is_concluding_call:
-                    limit_step = limit_action(elapsed_call_time, active_limit, is_user_speaking)
+                    agent_speaking_now = now < last_agent_speech_done_time
+                    limit_step = limit_action(elapsed_call_time, active_limit, is_user_speaking, agent_speaking=agent_speaking_now)
                     if limit_step != "none":
                         # A real customer never hears billing wording; only a test call (the organization's own user) does
                         closing_text = closing_text_for_limit(

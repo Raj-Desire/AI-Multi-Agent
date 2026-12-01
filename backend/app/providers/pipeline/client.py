@@ -266,6 +266,7 @@ class PipelineVoiceClient:
                 self._profile.engine_key,
                 language=listen.language or "gu",
                 model=model,
+                keyterms=getattr(listen, "keyterms", None),
                 on_transcript=self._on_stt_transcript,
                 on_speech_started=self._on_speech_started,
                 on_utterance_end=self._on_utterance_end,
