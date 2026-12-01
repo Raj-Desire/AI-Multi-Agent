@@ -20,7 +20,7 @@ export interface DataTableProps<T> {
   data: T[];
   isLoading?: boolean;
   loadingMessage?: string;
-  searchKey?: keyof T | string;
+  searchKey?: keyof T | string | Array<keyof T | string>;
   searchPlaceholder?: string;
   emptyTitle?: string;
   emptyDescription?: string;
@@ -52,13 +52,17 @@ export function DataTable<T extends Record<string, any>>({
   const [currentPage, setCurrentPage] = useState(1);
 
   const filteredData = useMemo(() => {
-    if (!searchTerm || !searchKey) return data;
-    const term = searchTerm.toLowerCase();
-    return data.filter((item) => {
-      const val = item[searchKey as string];
-      if (val === undefined || val === null) return false;
-      return String(val).toLowerCase().includes(term);
-    });
+    const term = searchTerm.trim().toLowerCase();
+    if (!term || !searchKey) return data;
+    const keys = Array.isArray(searchKey) ? searchKey : [searchKey];
+    if (keys.length === 0) return data;
+    return data.filter((item) =>
+      keys.some((key) => {
+        const val = item[key as string];
+        if (val === undefined || val === null) return false;
+        return String(val).toLowerCase().includes(term);
+      })
+    );
   }, [data, searchTerm, searchKey]);
 
   const sortedData = useMemo(() => {

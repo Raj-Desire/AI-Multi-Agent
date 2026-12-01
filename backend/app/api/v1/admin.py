@@ -13,6 +13,13 @@ class CreateUserRequest(BaseModel):
     password: str = Field(..., min_length=6)
     role: str = Field("user", description="Must be 'user'")
 
+    @field_validator("username", "password")
+    @classmethod
+    def reject_spaces(cls, v: str) -> str:
+        if any(ch.isspace() for ch in v):
+            raise ValueError("Spaces are not allowed.")
+        return v
+
     _check_password = field_validator("password")(lambda cls, v: validate_password(v))
 
 class ToggleUserStatusRequest(BaseModel):

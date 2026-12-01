@@ -37,6 +37,11 @@ export const AdminPanel: React.FC = () => {
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [inviteSpaceErrors, setInviteSpaceErrors] = useState<{
+    username?: string;
+    email?: string;
+    password?: string;
+  }>({});
   const [role, setRole] = useState<"user" | "admin">("user");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -111,6 +116,7 @@ export const AdminPanel: React.FC = () => {
       setUsername("");
       setEmail("");
       setPassword("");
+      setInviteSpaceErrors({});
       setRole("user");
       await loadUsers();
     } catch (err: any) {
@@ -118,6 +124,35 @@ export const AdminPanel: React.FC = () => {
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  const handleNoSpaceKeyDown = (
+    field: "username" | "email" | "password",
+    e: React.KeyboardEvent<HTMLInputElement>
+  ) => {
+    if (e.key === " ") {
+      e.preventDefault();
+      setInviteSpaceErrors((prev) => ({ ...prev, [field]: "Spaces are not allowed." }));
+    }
+  };
+
+  const handleNoSpaceChange = (
+    field: "username" | "email" | "password",
+    setter: React.Dispatch<React.SetStateAction<string>>,
+    rawValue: string
+  ) => {
+    const hasSpace = /\s/.test(rawValue);
+    const cleaned = rawValue.replace(/\s+/g, "");
+    setter(cleaned);
+    setInviteSpaceErrors((prev) => ({
+      ...prev,
+      [field]: hasSpace ? "Spaces are not allowed." : undefined,
+    }));
+  };
+
+  const closeInviteModal = () => {
+    setInviteModalOpen(false);
+    setInviteSpaceErrors({});
   };
 
   const handleResetPasswordSubmit = async (e: React.FormEvent) => {
@@ -344,7 +379,7 @@ export const AdminPanel: React.FC = () => {
           data={users}
           isLoading={loading}
           loadingMessage="Loading team members..."
-          searchKey="username"
+          searchKey={["username", "email"]}
           searchPlaceholder="Search members by username or email..."
           emptyTitle="No team members yet"
           emptyDescription="Click 'Invite Member' above to grant access to your workspace."
@@ -356,7 +391,7 @@ export const AdminPanel: React.FC = () => {
       {/* Invite Member Modal */}
       <Modal
         isOpen={inviteModalOpen}
-        onClose={() => setInviteModalOpen(false)}
+        onClose={closeInviteModal}
         title="Invite New Team Member"
         description="Create an account for a new colleague to join your organization."
       >
@@ -365,7 +400,9 @@ export const AdminPanel: React.FC = () => {
             label="Username"
             required
             value={username}
-            onChange={(e) => setUsername(e.target.value)}
+            onKeyDown={(e) => handleNoSpaceKeyDown("username", e)}
+            onChange={(e) => handleNoSpaceChange("username", setUsername, e.target.value)}
+            error={inviteSpaceErrors.username}
             placeholder="e.g. janesmith"
             leftIcon={<User className="w-4 h-4" />}
           />
@@ -374,7 +411,9 @@ export const AdminPanel: React.FC = () => {
             type="email"
             required
             value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            onKeyDown={(e) => handleNoSpaceKeyDown("email", e)}
+            onChange={(e) => handleNoSpaceChange("email", setEmail, e.target.value)}
+            error={inviteSpaceErrors.email}
             placeholder="jane@company.com"
             leftIcon={<Mail className="w-4 h-4" />}
           />
@@ -383,7 +422,9 @@ export const AdminPanel: React.FC = () => {
             type="password"
             required
             value={password}
-            onChange={(e) => setPassword(e.target.value)}
+            onKeyDown={(e) => handleNoSpaceKeyDown("password", e)}
+            onChange={(e) => handleNoSpaceChange("password", setPassword, e.target.value)}
+            error={inviteSpaceErrors.password}
             placeholder="••••••••••••"
             leftIcon={<Lock className="w-4 h-4" />}
           />
@@ -411,7 +452,7 @@ export const AdminPanel: React.FC = () => {
               type="button"
               variant="outline"
               size="md"
-              onClick={() => setInviteModalOpen(false)}
+              onClick={closeInviteModal}
             >
               Cancel
             </Button>
