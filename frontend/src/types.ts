@@ -1500,6 +1500,8 @@ export interface OrgCreditStatus {
   low_credit_threshold_pct: number;
   /** Block mode: no new call starts when fewer than this many minutes are left (running calls are not affected) */
   min_balance_to_call_minutes?: number;
+  deduction_mode?: 'flexible' | 'fixed';
+  fixed_pulse_seconds?: number;
   period_start?: string;
   period_end?: string;
   max_agents_allowed?: number;

@@ -38,6 +38,8 @@ async def get_my_org_credit_status(
         credit_exhausted_action=creds.credit_exhausted_action,
         low_credit_threshold_pct=creds.low_credit_threshold_pct,
         min_balance_to_call_minutes=creds.min_balance_to_call_minutes,
+        deduction_mode=getattr(creds, "deduction_mode", "flexible"),
+        fixed_pulse_seconds=getattr(creds, "fixed_pulse_seconds", 30),
         period_start=creds.period_start.isoformat() if creds.period_start else None,
         period_end=creds.period_end.isoformat() if creds.period_end else None,
         max_agents_allowed=creds.max_agents_allowed,
@@ -128,6 +130,8 @@ async def list_all_org_credits(
             credit_exhausted_action=creds.credit_exhausted_action,
             low_credit_threshold_pct=creds.low_credit_threshold_pct,
             min_balance_to_call_minutes=creds.min_balance_to_call_minutes,
+            deduction_mode=getattr(creds, "deduction_mode", "flexible"),
+            fixed_pulse_seconds=getattr(creds, "fixed_pulse_seconds", 30),
             period_start=creds.period_start.isoformat() if creds.period_start else None,
             period_end=creds.period_end.isoformat() if creds.period_end else None,
             max_agents_allowed=creds.max_agents_allowed,
@@ -170,6 +174,8 @@ async def assign_org_credits(
         exhausted_action=payload.exhausted_action,
         low_threshold_pct=payload.low_threshold_pct,
         min_balance_minutes=payload.min_balance_minutes,
+        deduction_mode=payload.deduction_mode,
+        fixed_pulse_seconds=payload.fixed_pulse_seconds,
         max_agents=payload.max_agents,
         max_campaigns=payload.max_campaigns
     )

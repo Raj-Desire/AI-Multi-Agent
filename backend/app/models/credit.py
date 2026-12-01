@@ -37,6 +37,9 @@ class OrgCredits(BaseModel):
     # Block mode: no NEW call (or campaign dial) starts when the balance is below this many minutes. A call that is
     # already running is never touched by it. At least 1: a call costs one billed minute with the carrier.
     min_balance_to_call_minutes: int = 1
+    # Per-org credit deduction mode: "flexible" (exact seconds) or "fixed" (rounded up to fixed_pulse_seconds).
+    deduction_mode: Literal["flexible", "fixed"] = "flexible"
+    fixed_pulse_seconds: int = 30
     
     # Resource Limits
     max_agents_allowed: Optional[int] = None

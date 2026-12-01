@@ -41,6 +41,8 @@ export const SuperAdminCreditsTab: React.FC = () => {
   const [exhaustedAction, setExhaustedAction] = useState<'block' | 'warn_only'>('block');
   const [lowThresholdPct, setLowThresholdPct] = useState(20);
   const [minBalanceMinutes, setMinBalanceMinutes] = useState(1);
+  const [deductionMode, setDeductionMode] = useState<'flexible' | 'fixed'>('flexible');
+  const [fixedPulseSeconds, setFixedPulseSeconds] = useState(30);
   const [assignReason, setAssignReason] = useState('');
   const [submittingAssign, setSubmittingAssign] = useState(false);
 
@@ -88,6 +90,8 @@ export const SuperAdminCreditsTab: React.FC = () => {
     setExhaustedAction(org.credit_exhausted_action || 'block');
     setLowThresholdPct(org.low_credit_threshold_pct || 20);
     setMinBalanceMinutes(org.min_balance_to_call_minutes || 1);
+    setDeductionMode(org.deduction_mode === 'fixed' ? 'fixed' : 'flexible');
+    setFixedPulseSeconds(org.fixed_pulse_seconds || 30);
     setAssignReason('');
     setShowAssignModal(true);
   };
@@ -107,6 +111,8 @@ export const SuperAdminCreditsTab: React.FC = () => {
           exhausted_action: exhaustedAction,
           low_threshold_pct: Number(lowThresholdPct),
           min_balance_minutes: Math.max(1, Math.floor(Number(minBalanceMinutes) || 1)),
+          deduction_mode: deductionMode,
+          fixed_pulse_seconds: Math.max(1, Math.floor(Number(fixedPulseSeconds) || 30)),
           max_agents: maxAgents !== '' ? Number(maxAgents) : null,
           max_campaigns: maxCampaigns !== '' ? Number(maxCampaigns) : null,
           reason: assignReason || `Updated by SuperAdmin`
@@ -248,6 +254,9 @@ export const SuperAdminCreditsTab: React.FC = () => {
         <div>
           <div className="text-xs font-mono font-medium text-[var(--color-heading)]">
             <span className="text-emerald-500 font-semibold">{org.remaining_minutes.toFixed(1)}</span> / {org.total_credits_minutes} min
+            <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-[var(--color-surface-muted)] border border-[var(--color-border)] text-[var(--color-muted)]">
+              {org.deduction_mode === 'fixed' ? `Fixed ${org.fixed_pulse_seconds || 30}s` : 'Flexible 1s'}
+            </span>
           </div>
           <div className="w-24 h-1.5 rounded-full bg-[var(--color-surface-muted)] overflow-hidden mt-1 border border-[var(--color-border)]">
             <div
@@ -534,6 +543,33 @@ export const SuperAdminCreditsTab: React.FC = () => {
                   : 'Only used when the action on 0 balance is "Block Calls".'}
               </p>
             </div>
+            <div className="grid grid-cols-2 gap-3 pt-1">
+              <div>
+                <label className="block text-[11px] text-[var(--color-muted)] mb-1">Credit Deduction Mode</label>
+                <select
+                  value={deductionMode}
+                  onChange={(e) => setDeductionMode(e.target.value as 'flexible' | 'fixed')}
+                  className="w-full h-7 text-xs px-2 rounded bg-[var(--color-surface)] border border-[var(--color-border)] text-[var(--color-heading)]"
+                >
+                  <option value="flexible">Flexible (Exact Seconds)</option>
+                  <option value="fixed">Fixed (Pulse Rounding)</option>
+                </select>
+              </div>
+              <Input
+                label="Fixed Pulse (seconds)"
+                type="number"
+                min={1}
+                max={3600}
+                value={fixedPulseSeconds}
+                disabled={deductionMode !== 'fixed'}
+                onChange={(e) => setFixedPulseSeconds(Number(e.target.value))}
+              />
+            </div>
+            <p className="text-[10px] text-[var(--color-muted)]">
+              {deductionMode === 'flexible'
+                ? 'Flexible: deducts exact talk seconds (e.g., 14s call deducts 14s).'
+                : `Fixed (${Math.max(1, Math.floor(Number(fixedPulseSeconds) || 30))}s pulse): 1–${Math.max(1, Math.floor(Number(fixedPulseSeconds) || 30)) - 1}s deducts ${Math.max(1, Math.floor(Number(fixedPulseSeconds) || 30))}s; ${Math.max(1, Math.floor(Number(fixedPulseSeconds) || 30)) + 1}s deducts ${Math.max(1, Math.floor(Number(fixedPulseSeconds) || 30)) * 2}s.`}
+            </p>
           </div>
 
           <Input

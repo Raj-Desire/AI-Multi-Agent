@@ -16,6 +16,17 @@ logger = logging.getLogger(__name__)
 MIN_CALL_START_SECONDS = 60
 
 
+def compute_billed_seconds(duration_seconds: int, deduction_mode: str = "flexible", fixed_pulse_seconds: int = 30) -> int:
+    """Compute seconds to deduct from org credits: exact seconds for 'flexible', or rounded up to pulse for 'fixed'."""
+    dur = max(0, int(duration_seconds or 0))
+    if dur <= 0:
+        return 0
+    if deduction_mode == "fixed":
+        pulse = max(1, int(fixed_pulse_seconds or 30))
+        return math.ceil(dur / pulse) * pulse
+    return dur
+
+
 class CreditService:
     def __init__(
         self,
@@ -143,8 +154,13 @@ class CreditService:
 
         # 2. Atomic deduction from this organization's balance only. Always charged, regardless of which voice keys
         # were used (billed_to is kept on the call and ledger for cost reporting only).
-        duration_sec_charged = duration_sec
-        updated_creds = await self.repo.atomic_deduct_seconds(org_id, duration_sec)
+        creds = await self.repo.get_or_create_org_credits(org_id)
+        duration_sec_charged = compute_billed_seconds(
+            duration_sec,
+            getattr(creds, "deduction_mode", "flexible"),
+            getattr(creds, "fixed_pulse_seconds", 30),
+        )
+        updated_creds = await self.repo.atomic_deduct_seconds(org_id, duration_sec_charged)
 
         # 3. Write Ledger Entry
         now = datetime.now(timezone.utc)
