@@ -124,11 +124,42 @@ export interface VoiceEngineAccountTelemetry {
   message?: string | null;
 }
 
+export interface SonicCreditsTelemetry {
+  connected: boolean;
+  remaining_credits?: number | null;
+  remaining_agent_cents?: number | null;
+  remaining_agent_dollars?: number | null;
+  as_of?: string | null;
+  message?: string | null;
+}
+
+export interface DailyPlatformExpense {
+  date: string;
+  total_calls: number;
+  billed_minutes: number;
+  total_tokens: number;
+  tts_characters: number;
+  telephony_cost: number;
+  stt_cost: number;
+  llm_cost: number;
+  tts_cost: number;
+  total_cost: number;
+}
+
+export interface PlatformCreditsResponse {
+  days: number;
+  voice_engine: VoiceEngineAccountTelemetry;
+  sonic_credits: SonicCreditsTelemetry;
+  daily_expenses: DailyPlatformExpense[];
+}
+
 export interface SuperAdminCostTelemetryResponse {
   time_range: string;
   summary: PlatformCostSummary;
   organizations: OrgCostUsage[];
   voice_engine?: VoiceEngineAccountTelemetry;
+  sonic_credits?: SonicCreditsTelemetry;
+  daily_expenses?: DailyPlatformExpense[];
 }
 
 export interface TwilioConfig {

@@ -483,6 +483,138 @@ async def reset_platform_voice_rules(_: Dict[str, Any] = Depends(require_superad
 # Multi-Tenant Cost, Token & Infrastructure Telemetry (SuperAdmin Only)
 # ---------------------------------------------------------------------------
 
+async def _fetch_voice_engine_balance() -> Dict[str, Any]:
+    """Fetch live USD balance from the voice engine provider using platform DEEPGRAM_API_KEY."""
+    import os
+    import httpx
+
+    info: Dict[str, Any] = {
+        "connected": False,
+        "balance": None,
+        "currency": "USD",
+        "project_name": None,
+        "project_id": None,
+        "requires_billing_scope": False,
+        "message": None,
+    }
+    deepgram_key = (os.getenv("DEEPGRAM_ADMIN_KEY") or os.getenv("DEEPGRAM_API_KEY") or "").strip()
+    if not deepgram_key:
+        return info
+    try:
+        async with httpx.AsyncClient(timeout=4.0) as client:
+            p_resp = await client.get(
+                "https://api.deepgram.com/v1/projects",
+                headers={"Authorization": f"Token {deepgram_key}"},
+            )
+            if p_resp.status_code == 200:
+                projects = p_resp.json().get("projects", [])
+                if projects:
+                    target_proj = projects[0]
+                    proj_id = target_proj.get("project_id")
+                    info["connected"] = True
+                    info["project_id"] = proj_id
+                    info["project_name"] = target_proj.get("name")
+                    b_resp = await client.get(
+                        f"https://api.deepgram.com/v1/projects/{proj_id}/balances",
+                        headers={"Authorization": f"Token {deepgram_key}"},
+                    )
+                    if b_resp.status_code == 200:
+                        balances = b_resp.json().get("balances", [])
+                        info["balance"] = round(sum(float(b.get("amount", 0.0)) for b in balances), 2)
+                    elif b_resp.status_code in (401, 403):
+                        info["requires_billing_scope"] = True
+                        info["message"] = (
+                            "Connected. To display live credit balance, grant the 'billing:read' or 'Admin' scope to this API key in your voice engine project console."
+                        )
+    except Exception as e:
+        logger.warning(f"[SuperAdmin] Voice engine balance check skipped: {e}")
+        info["message"] = "Telemetry service unavailable"
+    return info
+
+
+async def _fetch_cartesia_balance() -> Dict[str, Any]:
+    """Fetch live model credits and voice agent dollar balance from Cartesia.
+
+    Uses CARTESIA_ADMIN_KEY if set (Cartesia /balance requires an Admin API key),
+    falling back to CARTESIA_API_KEY.
+    """
+    import os
+    import httpx
+
+    info: Dict[str, Any] = {
+        "connected": False,
+        "remaining_credits": None,
+        "remaining_agent_cents": None,
+        "remaining_agent_dollars": None,
+        "as_of": None,
+        "requires_admin_key": False,
+        "message": None,
+    }
+    admin_key = (os.getenv("CARTESIA_ADMIN_KEY") or "").strip()
+    std_key = (os.getenv("CARTESIA_API_KEY") or "").strip()
+    balance_key = admin_key or std_key
+    if not balance_key:
+        return info
+    try:
+        async with httpx.AsyncClient(timeout=4.0) as client:
+            resp = await client.get(
+                "https://api.cartesia.ai/balance",
+                headers={
+                    "Authorization": f"Bearer {balance_key}",
+                    "Cartesia-Version": "2025-04-16",
+                },
+            )
+            if resp.status_code == 200:
+                data = resp.json()
+                info["connected"] = True
+                if data.get("remaining_credits") is not None:
+                    info["remaining_credits"] = int(data["remaining_credits"])
+                if data.get("remaining_agent_cents") is not None:
+                    cents = int(data["remaining_agent_cents"])
+                    info["remaining_agent_cents"] = cents
+                    info["remaining_agent_dollars"] = round(cents / 100.0, 2)
+                info["as_of"] = data.get("as_of")
+            elif resp.status_code in (401, 403):
+                # Standard key is valid for TTS, but /balance requires a Keys -> Admin key.
+                if std_key:
+                    v_resp = await client.get(
+                        "https://api.cartesia.ai/voices",
+                        headers={"X-API-Key": std_key, "Cartesia-Version": "2024-06-10"},
+                    )
+                    if v_resp.status_code == 200:
+                        info["connected"] = True
+                info["requires_admin_key"] = True
+                info["message"] = "Connected. Set CARTESIA_ADMIN_KEY (Keys -> Admin) to show live balance."
+            else:
+                info["message"] = f"Balance unavailable (HTTP {resp.status_code})"
+    except Exception as e:
+        logger.warning(f"[SuperAdmin] Sonic balance check skipped: {e}")
+        info["message"] = "Telemetry service unavailable"
+    return info
+
+
+@router.get("/platform-credits")
+async def get_platform_credits(
+    days: int = Query(30, ge=1, le=365, description="Number of days for day-wise platform expense"),
+    _: Dict[str, Any] = Depends(require_superadmin),
+):
+    """Live platform provider balances (Voice Engine USD + Sonic model credits & agent USD) and day-wise expenses."""
+    import asyncio
+    from datetime import datetime, timezone, timedelta
+
+    since = datetime.now(timezone.utc) - timedelta(days=days)
+    calls_task = call_repo.list_all_calls(limit=10000, since=since)
+    voice_task = _fetch_voice_engine_balance()
+    sonic_task = _fetch_cartesia_balance()
+    calls, voice_engine, sonic_credits = await asyncio.gather(calls_task, voice_task, sonic_task)
+    return {
+        "days": days,
+        "voice_engine": voice_engine,
+        "sonic_credits": sonic_credits,
+        "daily_expenses": CostCalculatorService.aggregate_daily_expenses(calls),
+    }
+
+
 @router.get("/usage-cost-breakdown")
 async def get_platform_usage_and_cost(
     time_range: str = Query("all", description="Time range: 'all', 'today', '7d', '30d'"),
@@ -558,57 +690,14 @@ async def get_platform_usage_and_cost(
             org_entry["total_agents"] = 0
 
     telemetry["time_range"] = time_range
+    telemetry["daily_expenses"] = CostCalculatorService.aggregate_daily_expenses(filtered_calls)
 
-    # 4. Fetch Live Voice Engine Provider Account & Credit Telemetry
-    import os
-    voice_engine_telemetry: Dict[str, Any] = {
-        "connected": False,
-        "balance": None,
-        "currency": "USD",
-        "project_name": None,
-        "project_id": None,
-        "requires_billing_scope": False,
-        "message": None,
-    }
-    deepgram_key = os.getenv("DEEPGRAM_API_KEY")
-    if deepgram_key:
-        try:
-            import httpx
-            async with httpx.AsyncClient(timeout=4.0) as client:
-                p_resp = await client.get(
-                    "https://api.deepgram.com/v1/projects",
-                    headers={"Authorization": f"Token {deepgram_key}"}
-                )
-                if p_resp.status_code == 200:
-                    p_data = p_resp.json()
-                    projects = p_data.get("projects", [])
-                    if projects:
-                        target_proj = projects[0]
-                        proj_id = target_proj.get("project_id")
-                        voice_engine_telemetry["connected"] = True
-                        voice_engine_telemetry["project_id"] = proj_id
-                        voice_engine_telemetry["project_name"] = target_proj.get("name")
-
-                        # Attempt to query project balance if key possesses billing:read scope
-                        b_resp = await client.get(
-                            f"https://api.deepgram.com/v1/projects/{proj_id}/balances",
-                            headers={"Authorization": f"Token {deepgram_key}"}
-                        )
-                        if b_resp.status_code == 200:
-                            b_data = b_resp.json()
-                            balances = b_data.get("balances", [])
-                            total_balance = sum(float(b.get("amount", 0.0)) for b in balances)
-                            voice_engine_telemetry["balance"] = round(total_balance, 2)
-                        elif b_resp.status_code in (401, 403):
-                            voice_engine_telemetry["requires_billing_scope"] = True
-                            voice_engine_telemetry["message"] = (
-                                "Connected. To display live credit balance, grant the 'billing:read' or 'Admin' scope to this API key in your voice engine project console."
-                            )
-        except Exception as e:
-            logger.warning(f"[SuperAdmin] Voice engine balance check skipped: {e}")
-            voice_engine_telemetry["message"] = "Telemetry service unavailable"
-
-    telemetry["voice_engine"] = voice_engine_telemetry
+    # 4. Fetch Live Provider Account & Credit Telemetry in parallel
+    import asyncio
+    telemetry["voice_engine"], telemetry["sonic_credits"] = await asyncio.gather(
+        _fetch_voice_engine_balance(),
+        _fetch_cartesia_balance(),
+    )
     return telemetry
 
 

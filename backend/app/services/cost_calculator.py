@@ -471,3 +471,50 @@ class CostCalculatorService:
             },
             "organizations": org_list
         }
+
+    @classmethod
+    def aggregate_daily_expenses(cls, calls: List[Call]) -> List[Dict[str, Any]]:
+        """Aggregates platform-wide daily expenses across all organizations, sorted newest first."""
+        from datetime import timezone
+
+        days: Dict[str, Dict[str, Any]] = {}
+        for call in calls:
+            dt = getattr(call, "created_at", None)
+            if dt is None:
+                continue
+            if getattr(dt, "tzinfo", None) is not None:
+                dt = dt.astimezone(timezone.utc)
+            day_key = dt.strftime("%Y-%m-%d")
+            bucket = days.setdefault(
+                day_key,
+                {
+                    "date": day_key,
+                    "total_calls": 0,
+                    "billed_minutes": 0,
+                    "total_tokens": 0,
+                    "tts_characters": 0,
+                    "telephony_cost": 0.0,
+                    "stt_cost": 0.0,
+                    "llm_cost": 0.0,
+                    "tts_cost": 0.0,
+                    "total_cost": 0.0,
+                },
+            )
+            metrics = cls.calculate_call_costs(call)
+            bucket["total_calls"] += 1
+            bucket["billed_minutes"] += metrics["billed_minutes"]
+            bucket["total_tokens"] += metrics["total_tokens"]
+            bucket["tts_characters"] += metrics["tts_characters"]
+            bucket["telephony_cost"] += metrics["telephony_cost"]
+            bucket["stt_cost"] += metrics["stt_cost"]
+            bucket["llm_cost"] += metrics["llm_cost"]
+            bucket["tts_cost"] += metrics["tts_cost"]
+            bucket["total_cost"] += metrics["total_cost"]
+
+        result = []
+        for day_key in sorted(days.keys(), reverse=True):
+            row = days[day_key]
+            for k in ("telephony_cost", "stt_cost", "llm_cost", "tts_cost", "total_cost"):
+                row[k] = round(row[k], 4)
+            result.append(row)
+        return result

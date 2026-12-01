@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { UserSummary, OrganizationSummary, PlatformOverviewMetrics, VoiceProfile } from "../types";
+import { UserSummary, OrganizationSummary, PlatformOverviewMetrics, PlatformCreditsResponse, VoiceProfile } from "../types";
 import { fetchApi } from "../api-client";
 import {
   Building2,
@@ -63,6 +63,7 @@ export const SuperAdminPanel: React.FC = () => {
   const [orgVoice, setOrgVoice] = useState<OrgVoiceEngineValue>(DEFAULT_ORG_VOICE);
   // Voice credential health for every organization, from a single list request
   const [voiceProfiles, setVoiceProfiles] = useState<Record<string, VoiceProfile>>({});
+  const [platformCredits, setPlatformCredits] = useState<PlatformCreditsResponse | null>(null);
   const [voiceOrg, setVoiceOrg] = useState<{ id: string; name: string } | null>(null);
 
   // Create Admin modal
@@ -94,6 +95,9 @@ export const SuperAdminPanel: React.FC = () => {
       fetchApi<VoiceProfile[]>("/superadmin/voice-profiles")
         .then((list) => setVoiceProfiles(Object.fromEntries((list || []).map((p) => [p.organization_id as string, p]))))
         .catch(() => setVoiceProfiles({}));
+      fetchApi<PlatformCreditsResponse>("/superadmin/platform-credits?days=30")
+        .then((res) => setPlatformCredits(res))
+        .catch(() => setPlatformCredits(null));
     } catch (err: any) {
       setError(err.message || "Failed to load superadmin telemetry.");
     } finally {
@@ -457,6 +461,73 @@ export const SuperAdminPanel: React.FC = () => {
           <div className="text-xl font-semibold text-[var(--color-heading)] mt-1 font-mono">{overview?.total_accounts || users.length}</div>
         </div>
       </div>
+
+      {/* Platform Provider Credits & Today's Expense (Dashboard View) */}
+      {platformCredits && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="p-3.5 rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xs">
+            <span className="text-xs text-[var(--color-muted)] font-medium">Voice Engine Dollars Remaining</span>
+            <div className="text-xl font-semibold text-amber-600 dark:text-amber-400 mt-1 font-mono">
+              {platformCredits.voice_engine?.balance !== null && platformCredits.voice_engine?.balance !== undefined
+                ? `$${platformCredits.voice_engine.balance.toFixed(2)}`
+                : platformCredits.voice_engine?.connected
+                ? "Active"
+                : "Not Configured"}
+            </div>
+            <div className="text-[11px] text-[var(--color-muted)] mt-0.5 truncate" title={platformCredits.voice_engine?.message || platformCredits.voice_engine?.project_name || ""}>
+              {platformCredits.voice_engine?.requires_billing_scope
+                ? "Needs 'billing:read' scope on key"
+                : platformCredits.voice_engine?.project_name || "Real-Time Spoken AI"}
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xs">
+            <span className="text-xs text-[var(--color-muted)] font-medium">Sonic Model Credits Remaining</span>
+            <div className="text-xl font-semibold text-indigo-600 dark:text-indigo-400 mt-1 font-mono">
+              {platformCredits.sonic_credits?.remaining_credits !== null && platformCredits.sonic_credits?.remaining_credits !== undefined
+                ? platformCredits.sonic_credits.remaining_credits.toLocaleString()
+                : platformCredits.sonic_credits?.connected
+                ? "Active"
+                : "Not Configured"}
+            </div>
+            <div className="text-[11px] text-[var(--color-muted)] mt-0.5 truncate" title={platformCredits.sonic_credits?.message || ""}>
+              {platformCredits.sonic_credits?.message || "Character / TTS credits"}
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xs">
+            <span className="text-xs text-[var(--color-muted)] font-medium">Sonic Voice Agent Remaining</span>
+            <div className="text-xl font-semibold text-emerald-600 dark:text-emerald-400 mt-1 font-mono">
+              {platformCredits.sonic_credits?.remaining_agent_dollars !== null && platformCredits.sonic_credits?.remaining_agent_dollars !== undefined
+                ? `$${platformCredits.sonic_credits.remaining_agent_dollars.toFixed(2)}`
+                : platformCredits.sonic_credits?.connected
+                ? "Active"
+                : "Not Configured"}
+            </div>
+            <div className="text-[11px] text-[var(--color-muted)] mt-0.5 truncate" title={platformCredits.sonic_credits?.message || ""}>
+              {platformCredits.sonic_credits?.message || "Voice agent dollar balance"}
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xs">
+            <span className="text-xs text-[var(--color-muted)] font-medium">Today&apos;s Platform Expense</span>
+            {(() => {
+              const todayIso = new Date().toISOString().slice(0, 10);
+              const todayRow = (platformCredits.daily_expenses || []).find((d) => d.date === todayIso);
+              return (
+                <>
+                  <div className="text-xl font-semibold text-rose-600 dark:text-rose-400 mt-1 font-mono">
+                    ${(todayRow?.total_cost ?? 0).toFixed(3)}
+                  </div>
+                  <div className="text-[11px] text-[var(--color-muted)] mt-0.5">
+                    {todayRow ? `${todayRow.total_calls} calls · ${todayRow.billed_minutes} mins` : "No calls today"}
+                  </div>
+                </>
+              );
+            })()}
+          </div>
+        </div>
+      )}
 
       {error && (
         <Alert type="danger" onDismiss={() => setError(null)}>

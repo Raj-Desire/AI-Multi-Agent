@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { SuperAdminCostTelemetryResponse, OrgCostUsage } from "../types";
+import { SuperAdminCostTelemetryResponse, OrgCostUsage, DailyPlatformExpense } from "../types";
 import { fetchApi } from "../api-client";
 import {
   DollarSign,
@@ -437,6 +437,53 @@ export const SuperAdminUsageCostTab: React.FC = () => {
         </div>
       </div>
 
+      {/* Platform Provider Credits (Real-Time Spoken AI + Sonic Model & Agent Credits) */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="p-4 rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xs">
+          <span className="text-xs text-[var(--color-muted)] font-medium">Voice Engine Dollars Remaining</span>
+          <div className="text-xl font-bold text-amber-600 dark:text-amber-400 mt-1 font-mono">
+            {data?.voice_engine?.balance !== null && data?.voice_engine?.balance !== undefined
+              ? `$${data.voice_engine.balance.toFixed(2)}`
+              : data?.voice_engine?.connected
+              ? "Active"
+              : "Not Configured"}
+          </div>
+          <p className="text-[11px] text-[var(--color-muted)] mt-1 truncate">
+            {data?.voice_engine?.requires_billing_scope
+              ? "Needs 'billing:read' scope on key"
+              : data?.voice_engine?.project_name || "Real-Time Spoken AI Account"}
+          </p>
+        </div>
+
+        <div className="p-4 rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xs">
+          <span className="text-xs text-[var(--color-muted)] font-medium">Sonic Model Credits Remaining</span>
+          <div className="text-xl font-bold text-indigo-600 dark:text-indigo-400 mt-1 font-mono">
+            {data?.sonic_credits?.remaining_credits !== null && data?.sonic_credits?.remaining_credits !== undefined
+              ? data.sonic_credits.remaining_credits.toLocaleString()
+              : data?.sonic_credits?.connected
+              ? "Active"
+              : "Not Configured"}
+          </div>
+          <p className="text-[11px] text-[var(--color-muted)] mt-1 truncate">
+            {data?.sonic_credits?.message || "Text-to-speech character credits"}
+          </p>
+        </div>
+
+        <div className="p-4 rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xs">
+          <span className="text-xs text-[var(--color-muted)] font-medium">Sonic Voice Agent Dollars Remaining</span>
+          <div className="text-xl font-bold text-emerald-600 dark:text-emerald-400 mt-1 font-mono">
+            {data?.sonic_credits?.remaining_agent_dollars !== null && data?.sonic_credits?.remaining_agent_dollars !== undefined
+              ? `$${data.sonic_credits.remaining_agent_dollars.toFixed(2)}`
+              : data?.sonic_credits?.connected
+              ? "Active"
+              : "Not Configured"}
+          </div>
+          <p className="text-[11px] text-[var(--color-muted)] mt-1 truncate">
+            {data?.sonic_credits?.message || "Managed voice agent balance"}
+          </p>
+        </div>
+      </div>
+
       {/* Provider Cost Breakdown Progress Bar */}
       {costBreakdown && summary.total_infrastructure_cost > 0 && (
         <div className="p-4 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] space-y-2">
@@ -620,6 +667,91 @@ export const SuperAdminUsageCostTab: React.FC = () => {
             )}
           </div>
         </div>
+      </div>
+
+      {/* Day-to-Day Platform Expense (All Organizations) */}
+      <div className="space-y-3">
+        <div className="flex items-center justify-between">
+          <div>
+            <h3 className="text-sm font-semibold text-[var(--color-heading)]">
+              Day-to-Day Platform Expense (All Organizations)
+            </h3>
+            <p className="text-xs text-[var(--color-muted)]">
+              Combined daily infrastructure spend across every tenant organization.
+            </p>
+          </div>
+          <Badge variant="neutral" size="sm">
+            {data?.daily_expenses?.length || 0} Days
+          </Badge>
+        </div>
+
+        <DataTable<DailyPlatformExpense>
+          columns={[
+            {
+              key: "date",
+              header: "Date",
+              sortable: true,
+              render: (d) => <span className="font-mono text-xs font-semibold text-[var(--color-heading)]">{d.date}</span>,
+            },
+            {
+              key: "total_calls",
+              header: "Calls & Mins",
+              sortable: true,
+              render: (d) => (
+                <span className="font-mono text-xs text-[var(--color-heading)]">
+                  {d.total_calls} calls · {d.billed_minutes}m
+                </span>
+              ),
+            },
+            {
+              key: "total_tokens",
+              header: "Tokens / TTS Chars",
+              sortable: true,
+              render: (d) => (
+                <span className="font-mono text-xs text-[var(--color-muted)]">
+                  {d.total_tokens.toLocaleString()} tok · {d.tts_characters.toLocaleString()} ch
+                </span>
+              ),
+            },
+            {
+              key: "telephony_cost",
+              header: "Telephony",
+              sortable: true,
+              render: (d) => <span className="font-mono text-xs text-blue-600 dark:text-blue-400">${d.telephony_cost.toFixed(4)}</span>,
+            },
+            {
+              key: "stt_cost",
+              header: "STT",
+              sortable: true,
+              render: (d) => <span className="font-mono text-xs text-emerald-600 dark:text-emerald-400">${d.stt_cost.toFixed(4)}</span>,
+            },
+            {
+              key: "llm_cost",
+              header: "LLM",
+              sortable: true,
+              render: (d) => <span className="font-mono text-xs text-purple-600 dark:text-purple-400">${d.llm_cost.toFixed(4)}</span>,
+            },
+            {
+              key: "tts_cost",
+              header: "TTS",
+              sortable: true,
+              render: (d) => <span className="font-mono text-xs text-amber-600 dark:text-amber-400">${d.tts_cost.toFixed(4)}</span>,
+            },
+            {
+              key: "total_cost",
+              header: "Total Expense",
+              sortable: true,
+              render: (d) => <span className="font-mono text-xs font-bold text-rose-600 dark:text-rose-400">${d.total_cost.toFixed(4)}</span>,
+            },
+          ]}
+          data={data?.daily_expenses || []}
+          isLoading={loading}
+          loadingMessage="Aggregating daily platform expenses..."
+          emptyTitle="No daily expenses recorded"
+          emptyDescription="Daily expenses across all organizations will appear here once calls are logged."
+          pagination={true}
+          pageSize={10}
+        />
       </div>
 
       {/* Per-Organization Cost & Token Usage Breakdown Table */}
