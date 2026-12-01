@@ -1,13 +1,10 @@
 import asyncio
 import logging
-import math
 from fastapi import APIRouter, HTTPException, Depends, Request, status
 from pydantic import BaseModel, EmailStr
 from typing import Dict, Any, Optional
 from app.repositories.user_repository import UserRepository
 from app.core.security import verify_password_constant_time, is_legacy_hash, create_access_token
-from app.core.rate_limit import login_limiter
-from app.repositories.activity_log_repository import get_client_ip
 from app.core.dependencies import get_current_user
 
 logger = logging.getLogger(__name__)
@@ -33,20 +30,6 @@ class TokenResponse(BaseModel):
 @router.post("/login", response_model=TokenResponse)
 async def login(req: LoginRequest, request: Request):
     identifier = req.email.strip()
-    client_ip = get_client_ip(request)
-
-    wait = login_limiter.retry_after(client_ip, identifier)
-    if wait:
-        if wait >= 60:
-            mins = math.ceil(wait / 60)
-            wait_text = f"{mins} minute" if mins == 1 else f"{mins} minutes"
-        else:
-            wait_text = f"{wait} second" if wait == 1 else f"{wait} seconds"
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail=f"Too many failed sign-in attempts. Please try again in {wait_text}.",
-            headers={"Retry-After": str(wait)},
-        )
 
     # One lookup (email partition, or a single filtered username query). The record includes the password hash,
     # which is why it is used only here and never cached or returned.
@@ -57,7 +40,6 @@ async def login(req: LoginRequest, request: Request):
         verify_password_constant_time, req.password, user.get("hashed_password") if user else None
     )
     if not user or not password_ok:
-        login_limiter.record_failure(client_ip, identifier)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email/username or password."
@@ -68,8 +50,6 @@ async def login(req: LoginRequest, request: Request):
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Account is deactivated."
         )
-
-    login_limiter.reset(client_ip, identifier)
 
     if is_legacy_hash(user.get("hashed_password", "")):
         # Retire old SHA-256 hashes: the password was just proven correct, so store it with bcrypt.
