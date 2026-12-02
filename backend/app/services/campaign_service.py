@@ -39,6 +39,21 @@ logger = logging.getLogger("campaign_service")
 
 # Centralized Retryable vs Terminal Outcomes
 RETRYABLE_OUTCOMES = {"no_answer", "no-answer", "busy", "failed", "temporary_error", "voicemail", "initiated"}
+
+
+def resolve_campaign_dial_number(
+    raw_phone: Optional[str],
+    normalized_phone: Optional[str],
+    caller_phone_number: Optional[str],
+) -> str:
+    """Fix 10-digit numbers that lacked a '+' and defaulted to +1 when dialing from an Indian (+91) caller ID."""
+    raw = (raw_phone or "").strip()
+    caller = (caller_phone_number or "").strip()
+    digits = "".join(c for c in raw if c.isdigit())
+    if raw and not raw.startswith("+") and len(digits) == 10 and caller.startswith("+91"):
+        if not normalized_phone or normalized_phone == f"+1{digits}":
+            return f"+91{digits}"
+    return normalized_phone or normalize_phone(raw_phone)
 TERMINAL_OUTCOMES = {"connected", "interested", "not_interested", "qualified", "converted", "do_not_contact", "dnc", "invalid", "callback_requested"}
 
 
@@ -256,8 +271,13 @@ class CampaignService:
 
         # 3. Create Campaign Members
         members: List[CampaignMember] = []
+        caller_num = payload.calling_config.caller_phone_number if payload.calling_config else None
         for p in prospects:
-            norm_phone = getattr(p, "normalized_phone", None) or normalize_phone(p.phone_number)
+            norm_phone = resolve_campaign_dial_number(
+                p.phone_number,
+                getattr(p, "normalized_phone", None),
+                caller_num,
+            )
             if not norm_phone:
                 continue
 
@@ -580,10 +600,15 @@ class CampaignService:
         new_members: List[CampaignMember] = []
         now = datetime.now(timezone.utc)
 
+        caller_num = campaign.calling_config.caller_phone_number if campaign.calling_config else None
         for p in prospects:
             if p.id in existing_pids:
                 continue
-            norm_phone = getattr(p, "normalized_phone", None) or normalize_phone(p.phone_number)
+            norm_phone = resolve_campaign_dial_number(
+                p.phone_number,
+                getattr(p, "normalized_phone", None),
+                caller_num,
+            )
             if not norm_phone:
                 continue
 

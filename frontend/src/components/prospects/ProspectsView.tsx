@@ -121,8 +121,9 @@ export function ProspectsView() {
   const fetchDistinctGroups = async () => {
     try {
       const res = await fetchApi<{ groups: string[] }>("/prospects/groups");
-      if (res && res.groups && res.groups.length > 0) {
-        setAvailableGroups((prev) => Array.from(new Set([...prev, ...res.groups])).sort());
+      if (res && Array.isArray(res.groups)) {
+        const cleaned = Array.from(new Set(res.groups.map((g) => g.trim()).filter(Boolean))).sort();
+        setAvailableGroups(cleaned);
       }
     } catch {}
   };
@@ -145,19 +146,7 @@ export function ProspectsView() {
       setTotalCount(res.total || 0);
       setTotalPages(res.total_pages || 1);
 
-      // Extract distinct groups from loaded items immediately
-      const itemGroups: string[] = [];
-      (res.items || []).forEach((p) => {
-        if (p.group_name && p.group_name.trim()) itemGroups.push(p.group_name.trim());
-        (p.tags || []).forEach((t) => {
-          if (t && String(t).trim()) itemGroups.push(String(t).trim());
-        });
-      });
-      if (itemGroups.length > 0) {
-        setAvailableGroups((prev) => Array.from(new Set([...prev, ...itemGroups])).sort());
-      }
-
-      // Refresh groups list in background
+      // Refresh authoritative groups list in background
       fetchDistinctGroups();
     } catch (err: any) {
       toast.error(err.message || "Failed to load prospects.");
@@ -332,6 +321,7 @@ export function ProspectsView() {
       }
 
       setShowDeleteGroupModal(false);
+      setAvailableGroups((prev) => prev.filter((g) => g !== groupToDelete));
       if (selectedGroup === groupToDelete) {
         setSelectedGroup("all");
       }
@@ -339,8 +329,7 @@ export function ProspectsView() {
       setGroupMoveTarget("");
       setGroupDeleteAction("unassign");
       invalidateApiCache("/prospects");
-      loadProspects();
-      fetchDistinctGroups();
+      await Promise.all([loadProspects(), fetchDistinctGroups()]);
     } catch (err: any) {
       toast.error(err.message || "Failed to delete contact group.");
     } finally {

@@ -2,6 +2,8 @@ import { VoiceLabel } from "../agent-creator/VoiceLabel";
 import React, { useState, useEffect, useRef } from "react";
 import { Modal } from "../ui/Modal";
 import { Button } from "../ui/Button";
+import { CountryCodeSelect, resolveCountryCode } from "../ui/CountryCodeSelect";
+import { combinePrefixAndPhone, isValidCountryCode } from "../../utils/phone";
 import { LoadingState } from "../ui/LoadingState";
 import { fetchApi } from "../../api-client";
 import {
@@ -216,6 +218,8 @@ export function CampaignCreateWizardModal({
   const [showQuickAddContact, setShowQuickAddContact] = useState<boolean>(false);
   const [quickFirstName, setQuickFirstName] = useState<string>("");
   const [quickLastName, setQuickLastName] = useState<string>("");
+  const [quickCountryChoice, setQuickCountryChoice] = useState<string>("");
+  const [quickCustomCode, setQuickCustomCode] = useState<string>("");
   const [quickPhone, setQuickPhone] = useState<string>("");
   const [quickEmail, setQuickEmail] = useState<string>("");
   const [quickCompany, setQuickCompany] = useState<string>("");
@@ -246,6 +250,8 @@ export function CampaignCreateWizardModal({
   const [directCsvFileName, setDirectCsvFileName] = useState<string>("");
   const [directCsvContent, setDirectCsvContent] = useState<string>("");
   const [directCsvGroupName, setDirectCsvGroupName] = useState<string>("");
+  const [directCsvCountryChoice, setDirectCsvCountryChoice] = useState<string>("");
+  const [directCsvCustomCode, setDirectCsvCustomCode] = useState<string>("");
   const [isImportingDirectCsv, setIsImportingDirectCsv] = useState<boolean>(false);
 
   // Step 4: Calling & Concurrency
@@ -402,8 +408,19 @@ export function CampaignCreateWizardModal({
       toast.error("First name is required.");
       return;
     }
-    if (!quickPhone.trim()) {
+    const quickPrefix = resolveCountryCode(quickCountryChoice, quickCustomCode);
+    const trimmedQuickPhone = quickPhone.trim();
+    if (!trimmedQuickPhone) {
       toast.error("Phone number is required.");
+      return;
+    }
+    if (!trimmedQuickPhone.startsWith("+") && !isValidCountryCode(quickPrefix)) {
+      toast.error("Country code prefix is required (e.g. +91 or +1).");
+      return;
+    }
+    const finalQuickPhone = combinePrefixAndPhone(quickPrefix, trimmedQuickPhone);
+    if (!finalQuickPhone || !finalQuickPhone.startsWith("+")) {
+      toast.error("Please enter a valid phone number with country code prefix.");
       return;
     }
 
@@ -415,7 +432,7 @@ export function CampaignCreateWizardModal({
       const payload = {
         first_name: quickFirstName.trim(),
         last_name: quickLastName.trim() || undefined,
-        phone_number: quickPhone.trim(),
+        phone_number: finalQuickPhone,
         email: quickEmail.trim() || undefined,
         company: quickCompany.trim() || undefined,
         group_name: finalGroup || undefined,
@@ -455,6 +472,8 @@ export function CampaignCreateWizardModal({
       // Reset form
       setQuickFirstName("");
       setQuickLastName("");
+      setQuickCountryChoice("");
+      setQuickCustomCode("");
       setQuickPhone("");
       setQuickEmail("");
       setQuickCompany("");
@@ -495,6 +514,11 @@ export function CampaignCreateWizardModal({
       toast.error("Please enter a Group / List name.");
       return;
     }
+    const directCsvPrefix = resolveCountryCode(directCsvCountryChoice, directCsvCustomCode);
+    if (!isValidCountryCode(directCsvPrefix)) {
+      toast.error("Country code prefix is required for numbers without + (e.g. +91 or +1).");
+      return;
+    }
 
     setIsImportingDirectCsv(true);
     try {
@@ -527,6 +551,7 @@ export function CampaignCreateWizardModal({
           duplicate_policy: "skip",
           default_tags: [cleanGroup],
           default_source: "Campaign CSV Import",
+          default_country_code: directCsvPrefix,
         }),
       });
 
@@ -995,6 +1020,24 @@ export function CampaignCreateWizardModal({
                           className="w-full px-3 py-1.5 text-xs rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] font-medium focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
                         />
                       </div>
+
+                      <div className="sm:col-span-2">
+                        <label className="text-xs font-semibold text-[var(--color-heading)] block mb-1">
+                          Country Code Prefix (for numbers without +) <span className="text-red-500">*</span>
+                        </label>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <CountryCodeSelect
+                            choice={directCsvCountryChoice}
+                            customCode={directCsvCustomCode}
+                            onChoiceChange={setDirectCsvCountryChoice}
+                            onCustomCodeChange={setDirectCsvCustomCode}
+                            required
+                          />
+                          <span className="text-[11px] text-[var(--color-muted)]">
+                            Numbers already starting with <span className="font-mono">+</span> in the CSV keep their own code.
+                          </span>
+                        </div>
+                      </div>
                     </div>
 
                     <div className="flex items-center justify-between pt-1">
@@ -1068,18 +1111,28 @@ export function CampaignCreateWizardModal({
                           className="w-full px-2.5 py-1.5 text-xs rounded border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] mt-0.5"
                         />
                       </div>
-                      <div>
+                      <div className="sm:col-span-2">
                         <label className="text-[11px] font-medium text-[var(--color-heading)]">
-                          Phone Number <span className="text-red-500">*</span>
+                          Phone Number &amp; Prefix <span className="text-red-500">*</span>
                         </label>
-                        <input
-                          type="tel"
-                          required
-                          value={quickPhone}
-                          onChange={(e) => setQuickPhone(e.target.value)}
-                          placeholder="+14155552671"
-                          className="w-full px-2.5 py-1.5 text-xs rounded border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] font-mono mt-0.5"
-                        />
+                        <div className="flex items-center gap-1.5 mt-0.5">
+                          <CountryCodeSelect
+                            choice={quickCountryChoice}
+                            customCode={quickCustomCode}
+                            onChoiceChange={setQuickCountryChoice}
+                            onCustomCodeChange={setQuickCustomCode}
+                            required={!quickPhone.trim().startsWith("+")}
+                            selectClassName="py-1.5 max-w-[140px]"
+                          />
+                          <input
+                            type="tel"
+                            required
+                            value={quickPhone}
+                            onChange={(e) => setQuickPhone(e.target.value)}
+                            placeholder="9876543210"
+                            className="flex-1 min-w-0 px-2.5 py-1.5 text-xs rounded border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] font-mono"
+                          />
+                        </div>
                       </div>
                     </div>
 

@@ -621,10 +621,17 @@ class CampaignDialerEngine:
                 )
                 return
 
+            from app.services.campaign_service import resolve_campaign_dial_number
+            dial_to_number = resolve_campaign_dial_number(
+                member.phone_number,
+                member.normalized_phone,
+                campaign.calling_config.caller_phone_number,
+            )
+
             try:
                 call_record = await call_svc.make_call(
                     ctx=ctx,
-                    to_number=member.normalized_phone,
+                    to_number=dial_to_number,
                     from_number=campaign.calling_config.caller_phone_number,
                     agent_id=campaign.calling_config.agent_id,
                     prospect_id=member.prospect_id,

@@ -765,7 +765,8 @@ class ProspectService:
         all_prospects, _ = await self.repo.list_by_org(ctx.organization_id, page=1, page_size=10000)
         matching = [
             p for p in all_prospects
-            if (p.group_name and p.group_name.strip() == clean_group) or (clean_group in (p.tags or []))
+            if (p.group_name and p.group_name.strip() == clean_group)
+            or any(str(t).strip() == clean_group for t in (p.tags or []))
         ]
 
         affected_count = len(matching)
@@ -784,7 +785,7 @@ class ProspectService:
         elif action == "move":
             for p in matching:
                 p.group_name = clean_target
-                new_tags = [t for t in (p.tags or []) if t != clean_group]
+                new_tags = [t for t in (p.tags or []) if str(t).strip() != clean_group]
                 if clean_target and clean_target not in new_tags:
                     new_tags.append(clean_target)
                 p.tags = new_tags
@@ -802,7 +803,7 @@ class ProspectService:
             for p in matching:
                 if p.group_name and p.group_name.strip() == clean_group:
                     p.group_name = None
-                p.tags = [t for t in (p.tags or []) if t != clean_group]
+                p.tags = [t for t in (p.tags or []) if str(t).strip() != clean_group]
                 p.updated_at = datetime.now(timezone.utc)
                 p.updated_by = ctx.email
                 await self.repo.save(p)

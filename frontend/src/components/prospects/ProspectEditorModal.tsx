@@ -1,6 +1,12 @@
 import React, { useState, useEffect, useRef } from "react";
 import { Modal } from "../ui/Modal";
 import { Button } from "../ui/Button";
+import { CountryCodeSelect, resolveCountryCode } from "../ui/CountryCodeSelect";
+import {
+  combinePrefixAndPhone,
+  isValidCountryCode,
+  splitPhoneAndPrefix,
+} from "../../utils/phone";
 import { Prospect, ProspectStatus } from "../../types";
 import { fetchApi, invalidateApiCache } from "../../api-client";
 import { toast } from "sonner";
@@ -50,6 +56,8 @@ export function ProspectEditorModal({
 
   // Clean Essential Form State Only
   const [fullName, setFullName] = useState("");
+  const [countryChoice, setCountryChoice] = useState("");
+  const [customCountryCode, setCustomCountryCode] = useState("");
   const [phoneNumber, setPhoneNumber] = useState("");
   const [email, setEmail] = useState("");
   const [company, setCompany] = useState("");
@@ -81,9 +89,9 @@ export function ProspectEditorModal({
 
   // Sync availableGroups when provided
   useEffect(() => {
-    if (availableGroups && availableGroups.length > 0) {
-      setExistingGroups((prev) => Array.from(new Set([...prev, ...availableGroups])).sort());
-    }
+    setExistingGroups(
+      Array.from(new Set((availableGroups || []).map((g) => g.trim()).filter(Boolean))).sort()
+    );
   }, [availableGroups]);
 
   // Fetch distinct groups when modal opens
@@ -96,8 +104,10 @@ export function ProspectEditorModal({
   const fetchGroups = async () => {
     try {
       const res = await fetchApi<{ groups: string[] }>("/prospects/groups");
-      if (res && res.groups && res.groups.length > 0) {
-        setExistingGroups((prev) => Array.from(new Set([...prev, ...res.groups])).sort());
+      if (res && Array.isArray(res.groups)) {
+        setExistingGroups(
+          Array.from(new Set(res.groups.map((g) => g.trim()).filter(Boolean))).sort()
+        );
       }
     } catch {}
   };
@@ -105,7 +115,10 @@ export function ProspectEditorModal({
   useEffect(() => {
     if (prospect) {
       setFullName(prospect.full_name || `${prospect.first_name || ""} ${prospect.last_name || ""}`.trim());
-      setPhoneNumber(prospect.phone_number || "");
+      const split = splitPhoneAndPrefix(prospect.normalized_phone || prospect.phone_number || "");
+      setCountryChoice(split.choice);
+      setCustomCountryCode(split.customCode);
+      setPhoneNumber(split.localNumber);
       setEmail(prospect.email || "");
       setCompany(prospect.company || "");
       setStatus(prospect.status || "New");
@@ -118,6 +131,8 @@ export function ProspectEditorModal({
       }
     } else {
       setFullName("");
+      setCountryChoice("");
+      setCustomCountryCode("");
       setPhoneNumber("");
       setEmail("");
       setCompany("");
@@ -134,8 +149,19 @@ export function ProspectEditorModal({
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!phoneNumber.trim()) {
+    const prefix = resolveCountryCode(countryChoice, customCountryCode);
+    const trimmedPhone = phoneNumber.trim();
+    if (!trimmedPhone) {
       toast.error("Phone number is required.");
+      return;
+    }
+    if (!trimmedPhone.startsWith("+") && !isValidCountryCode(prefix)) {
+      toast.error("Country code prefix is required (e.g. +91 or +1).");
+      return;
+    }
+    const finalPhone = combinePrefixAndPhone(prefix, trimmedPhone);
+    if (!finalPhone || !finalPhone.startsWith("+")) {
+      toast.error("Please enter a valid phone number with country code prefix.");
       return;
     }
 
@@ -154,7 +180,7 @@ export function ProspectEditorModal({
       full_name: fullName.trim() || undefined,
       first_name: firstName || undefined,
       last_name: lastName,
-      phone_number: phoneNumber.trim(),
+      phone_number: finalPhone,
       email: email.trim() || undefined,
       company: company.trim() || undefined,
       status,
@@ -378,16 +404,26 @@ export function ProspectEditorModal({
             <div className="space-y-1">
               <label className="text-xs font-semibold text-[var(--color-heading)] flex items-center gap-1.5">
                 <Phone className="w-3.5 h-3.5 text-[var(--color-primary)]" />
-                <span>Phone Number <span className="text-red-500">*</span></span>
+                <span>Phone Number &amp; Prefix <span className="text-red-500">*</span></span>
               </label>
-              <input
-                type="tel"
-                required
-                placeholder="+14155550123"
-                value={phoneNumber}
-                onChange={(e) => setPhoneNumber(e.target.value)}
-                className="w-full px-3 py-2 text-xs rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] font-mono focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
-              />
+              <div className="flex items-center gap-1.5">
+                <CountryCodeSelect
+                  choice={countryChoice}
+                  customCode={customCountryCode}
+                  onChoiceChange={setCountryChoice}
+                  onCustomCodeChange={setCustomCountryCode}
+                  required={!phoneNumber.trim().startsWith("+")}
+                  selectClassName="max-w-[140px]"
+                />
+                <input
+                  type="tel"
+                  required
+                  placeholder="9876543210"
+                  value={phoneNumber}
+                  onChange={(e) => setPhoneNumber(e.target.value)}
+                  className="flex-1 min-w-0 px-3 py-2 text-xs rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] font-mono focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
+                />
+              </div>
             </div>
 
             <div className="space-y-1">

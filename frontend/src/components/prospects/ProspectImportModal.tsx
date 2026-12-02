@@ -96,7 +96,7 @@ export function ProspectImportModal({
   const [duplicatePolicy, setDuplicatePolicy] = useState<string>("skip"); // "skip" | "update"
 
   // Country code added to every phone number that has no "+" (remembered for the next import)
-  const [countryChoice, setCountryChoice] = useState<string>(() => readSaved(COUNTRY_CHOICE_KEY, "+1"));
+  const [countryChoice, setCountryChoice] = useState<string>(() => readSaved(COUNTRY_CHOICE_KEY, ""));
   const [customCountryCode, setCustomCountryCode] = useState<string>(() => readSaved(CUSTOM_CODE_KEY, ""));
   const countryCode = countryChoice === "custom" ? normalizeCountryCode(customCountryCode) : countryChoice;
   const countryCodeValid = /^\+[1-9]\d{0,2}$/.test(countryCode);
@@ -227,7 +227,7 @@ export function ProspectImportModal({
       return;
     }
     if (!countryCodeValid) {
-      toast.error("Enter a valid default country code, for example +1 or +91.");
+      toast.error("Country code prefix is required (e.g. +91 or +1).");
       return;
     }
 
@@ -482,15 +482,17 @@ export function ProspectImportModal({
             {/* Phone number clean-up */}
             <div className="p-3.5 bg-[var(--color-surface-muted)] rounded-lg border border-[var(--color-border)] space-y-2">
               <label htmlFor="import-country-code" className="block text-xs font-semibold text-[var(--color-heading)]">
-                Default country code for numbers without a +
+                Country code prefix for numbers without + <span className="text-red-500">*</span>
               </label>
               <div className="flex items-center gap-2 flex-wrap">
                 <select
                   id="import-country-code"
+                  required
                   value={countryChoice}
                   onChange={(e) => changeCountryChoice(e.target.value)}
                   className="px-3 py-2 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] text-xs text-[var(--color-heading)] font-medium focus:outline-hidden focus:ring-1 focus:ring-[var(--color-primary)]"
                 >
+                  <option value="">-- Select Country Prefix --</option>
                   {COUNTRY_CODES.map((c) => (
                     <option key={c.value} value={c.value}>
                       {c.label}
@@ -502,7 +504,7 @@ export function ProspectImportModal({
                   <input
                     type="text"
                     inputMode="numeric"
-                    placeholder="+49"
+                    placeholder="+91"
                     value={customCountryCode}
                     onChange={(e) => changeCustomCode(e.target.value)}
                     aria-label="Custom country code"
@@ -512,13 +514,14 @@ export function ProspectImportModal({
               </div>
               {countryCodeValid ? (
                 <p className="text-[11px] text-[var(--color-muted)]">
-                  Every number is cleaned to digits only (spaces, brackets, dashes, dots, commas and letters are removed) and
-                  gets a single <span className="font-mono">+</span>. A number that already starts with <span className="font-mono">+</span> keeps
-                  its own country code. Example: <span className="font-mono">(205) 154 4567</span> becomes{" "}
-                  <span className="font-mono font-semibold text-[var(--color-heading)]">{countryCode}2051544567</span>
+                  Numbers that already start with <span className="font-mono">+</span> in your CSV keep their own prefix. Numbers without{" "}
+                  <span className="font-mono">+</span> get <span className="font-mono font-semibold text-[var(--color-heading)]">{countryCode}</span>{" "}
+                  automatically.
                 </p>
               ) : (
-                <p className="text-[11px] text-rose-600 dark:text-rose-400">Enter a country code of 1 to 3 digits, for example +49.</p>
+                <p className="text-[11px] text-rose-600 dark:text-rose-400">
+                  Please select a country code prefix (e.g. +91 or +1). Rows already starting with + will keep their own code.
+                </p>
               )}
             </div>
 
