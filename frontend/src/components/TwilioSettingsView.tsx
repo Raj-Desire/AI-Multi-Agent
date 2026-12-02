@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { fetchApi } from "../api-client";
+import { findMatchingPhoneNumber } from "../utils/phone";
 import { TwilioConfig, OrganizationSummary, AvailableAgentsResponse, AgentConfig, AutoSetupTwilioResponse, TwilioBalance } from "../types";
 import { useAuth } from "../context/AuthContext";
 import {
@@ -75,6 +76,9 @@ export function TwilioSettingsView() {
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [editingValue, setEditingValue] = useState("");
   const [numberToDelete, setNumberToDelete] = useState<{ index: number; number: string } | null>(null);
+  const [accountNumbers, setAccountNumbers] = useState<string[] | null>(null);
+  const [verifyingNumber, setVerifyingNumber] = useState(false);
+  const [numberWarningModal, setNumberWarningModal] = useState<string | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -141,6 +145,7 @@ export function TwilioSettingsView() {
   }
 
   async function loadConfig(targetOrgId?: string) {
+    setAccountNumbers(null);
     try {
       setLoading(true);
       const url = targetOrgId && isSuperAdmin
@@ -234,6 +239,22 @@ export function TwilioSettingsView() {
     }
   };
 
+  const fetchTwilioAccountNumbers = async (): Promise<string[]> => {
+    const fetchUrl = isSuperAdmin && selectedOrgId
+      ? `/twilio/fetch-numbers?organization_id=${selectedOrgId}`
+      : "/twilio/fetch-numbers";
+    const fetched = await fetchApi<string[]>(fetchUrl, {
+      method: "POST",
+      body: JSON.stringify({
+        account_sid: accountSid,
+        auth_token: authToken,
+      }),
+    });
+    const list = fetched || [];
+    setAccountNumbers(list);
+    return list;
+  };
+
   const handleAutoFetchNumbers = async () => {
     if (!accountSid.trim() || !authToken.trim()) {
       setMessage({ text: "Please enter your Twilio Account SID and Auth Token first.", type: "error" });
@@ -243,15 +264,9 @@ export function TwilioSettingsView() {
     try {
       setFetchingNumbers(true);
       setMessage(null);
-      const fetched = await fetchApi<string[]>("/twilio/fetch-numbers", {
-        method: "POST",
-        body: JSON.stringify({
-          account_sid: accountSid,
-          auth_token: authToken,
-        }),
-      });
+      const fetched = await fetchTwilioAccountNumbers();
 
-      if (!fetched || fetched.length === 0) {
+      if (fetched.length === 0) {
         setMessage({ text: "No purchased phone numbers found on this Twilio account.", type: "error" });
         return;
       }
@@ -266,42 +281,88 @@ export function TwilioSettingsView() {
     }
   };
 
-  const handleAddNumber = () => {
+  const handleAddNumber = async () => {
     const trimmed = newNumberInput.trim();
     if (!trimmed) return;
-    if (phoneNumbers.includes(trimmed)) {
-      setMessage({ text: `Phone number ${trimmed} already exists in your list.`, type: "error" });
+    if (findMatchingPhoneNumber(trimmed, phoneNumbers)) {
+      setMessage({ text: `Phone number ${trimmed} is already added.`, type: "error" });
       return;
     }
-    setPhoneNumbers([...phoneNumbers, trimmed]);
-    setNewNumberInput("");
-    setMessage(null);
+    if (!accountSid.trim() || !authToken.trim()) {
+      setNumberWarningModal(trimmed);
+      return;
+    }
+
+    try {
+      setVerifyingNumber(true);
+      setMessage(null);
+      const numbers = accountNumbers ?? (await fetchTwilioAccountNumbers());
+      const matched = findMatchingPhoneNumber(trimmed, numbers);
+      if (!matched) {
+        setNumberWarningModal(trimmed);
+        return;
+      }
+      if (findMatchingPhoneNumber(matched, phoneNumbers)) {
+        setMessage({ text: `Phone number ${matched} is already added.`, type: "error" });
+        return;
+      }
+      setPhoneNumbers([...phoneNumbers, matched]);
+      setNewNumberInput("");
+    } catch (err: any) {
+      setMessage({ text: err.message || "Failed to verify phone number with your account.", type: "error" });
+    } finally {
+      setVerifyingNumber(false);
+    }
   };
 
-  const handleSaveEdit = (index: number) => {
+  const handleSaveEdit = async (index: number) => {
     const trimmed = editingValue.trim();
     if (!trimmed) return;
-    const oldNum = phoneNumbers[index];
-    const updated = [...phoneNumbers];
-    updated[index] = trimmed;
-    setPhoneNumbers(updated);
-
-    if (inboundForwardMapping[oldNum]) {
-      const newMapping = { ...inboundForwardMapping };
-      newMapping[trimmed] = newMapping[oldNum];
-      delete newMapping[oldNum];
-      setInboundForwardMapping(newMapping);
+    const otherNumbers = phoneNumbers.filter((_, i) => i !== index);
+    if (findMatchingPhoneNumber(trimmed, otherNumbers)) {
+      setMessage({ text: `Phone number ${trimmed} is already added.`, type: "error" });
+      return;
+    }
+    if (!accountSid.trim() || !authToken.trim()) {
+      setNumberWarningModal(trimmed);
+      return;
     }
 
-    if (inboundAgentMapping[oldNum]) {
-      const newAgentMapping = { ...inboundAgentMapping };
-      newAgentMapping[trimmed] = newAgentMapping[oldNum];
-      delete newAgentMapping[oldNum];
-      setInboundAgentMapping(newAgentMapping);
-    }
+    try {
+      setVerifyingNumber(true);
+      setMessage(null);
+      const numbers = accountNumbers ?? (await fetchTwilioAccountNumbers());
+      const matched = findMatchingPhoneNumber(trimmed, numbers);
+      if (!matched) {
+        setNumberWarningModal(trimmed);
+        return;
+      }
+      const oldNum = phoneNumbers[index];
+      const updated = [...phoneNumbers];
+      updated[index] = matched;
+      setPhoneNumbers(updated);
 
-    setEditingIndex(null);
-    setEditingValue("");
+      if (inboundForwardMapping[oldNum]) {
+        const newMapping = { ...inboundForwardMapping };
+        newMapping[matched] = newMapping[oldNum];
+        delete newMapping[oldNum];
+        setInboundForwardMapping(newMapping);
+      }
+
+      if (inboundAgentMapping[oldNum]) {
+        const newAgentMapping = { ...inboundAgentMapping };
+        newAgentMapping[matched] = newAgentMapping[oldNum];
+        delete newAgentMapping[oldNum];
+        setInboundAgentMapping(newAgentMapping);
+      }
+
+      setEditingIndex(null);
+      setEditingValue("");
+    } catch (err: any) {
+      setMessage({ text: err.message || "Failed to verify phone number with your account.", type: "error" });
+    } finally {
+      setVerifyingNumber(false);
+    }
   };
 
   const confirmDeleteNumber = () => {
@@ -760,7 +821,7 @@ export function TwilioSettingsView() {
                       {config.account_sid}
                     </div>
                     <p className="text-[10px] text-[var(--color-muted)]">
-                      Credentials validated & connected to Azure Cosmos DB.
+                      Credentials validated & connected.
                     </p>
                   </div>
                 </div>
@@ -803,6 +864,7 @@ export function TwilioSettingsView() {
                     variant="secondary"
                     size="sm"
                     onClick={handleAddNumber}
+                    isLoading={verifyingNumber}
                     leftIcon={<Plus className="w-3.5 h-3.5" />}
                   >
                     Add Number
@@ -1135,6 +1197,34 @@ export function TwilioSettingsView() {
           <p className="text-[var(--color-muted)] leading-relaxed">
             Removing this number will unbind any custom inbound call forwarding or dedicated AI agent mappings configured for it.
           </p>
+        </div>
+      </Modal>
+      {/* Unverified Number Warning Modal */}
+      <Modal
+        isOpen={!!numberWarningModal}
+        onClose={() => setNumberWarningModal(null)}
+        title="Number Not Found in Account"
+        maxWidth="sm"
+        footer={
+          <Button type="button" variant="primary" size="sm" onClick={() => setNumberWarningModal(null)}>
+            OK
+          </Button>
+        }
+      >
+        <div className="space-y-3 text-xs">
+          <div className="flex items-start gap-3 p-3 rounded-[var(--radius-main,0.375rem)] bg-amber-500/10 border border-amber-500/20">
+            <div className="w-8 h-8 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+              <AlertTriangle className="w-4 h-4" />
+            </div>
+            <div className="min-w-0 flex-1 space-y-1">
+              <p className="font-semibold font-mono text-[var(--color-heading)] text-sm">
+                {numberWarningModal}
+              </p>
+              <p className="text-[var(--color-text)] leading-relaxed">
+                This number is not in your connected account. Please purchase the number from your account or contact your administrator.
+              </p>
+            </div>
+          </div>
         </div>
       </Modal>
     </div>

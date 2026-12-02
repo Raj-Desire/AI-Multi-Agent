@@ -195,7 +195,7 @@ export function Step7ReviewActivate({
             <div className="flex items-center gap-1.5 font-bold text-[var(--color-heading)]">
               <Volume2 className="w-4 h-4 text-[var(--color-primary)]" />
               <span>3. Voice &amp; Engine</span>
-              <InfoTooltip content="Aura voice, playback speed, spoken language, and LLM reasoning model." position="top" />
+              <InfoTooltip content="Spoken voice, playback speed, language, and AI reasoning model." position="top" />
             </div>
             <button
               type="button"
@@ -221,7 +221,7 @@ export function Step7ReviewActivate({
               <span className="font-medium text-[var(--color-heading)]">{agentData.voice?.language?.toUpperCase() || "EN"}</span>
             </div>
             <div>
-              <span className="text-[var(--color-muted)] text-[11px] block">LLM Model</span>
+              <span className="text-[var(--color-muted)] text-[11px] block">AI Model</span>
               <span className="font-mono font-medium text-[var(--color-heading)]">{agentData.llm?.model || "gpt-4o-mini"}</span>
             </div>
           </div>

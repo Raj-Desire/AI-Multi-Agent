@@ -179,41 +179,44 @@ export function AgentEditorModal({
       setCurrentStep(1);
       return;
     }
-    if (!agentData.description || !agentData.description.trim()) {
-      setErrorMsg("Please provide an agent description.");
-      setShowValidationErrors(true);
-      setCurrentStep(1);
-      return;
-    }
-    if (!agentData.objective.trim()) {
-      setErrorMsg("Please provide a primary objective for the agent.");
-      setShowValidationErrors(true);
-      setCurrentStep(2);
-      return;
-    }
-    if (!agentData.greeting.trim()) {
-      setErrorMsg("Please provide a spoken greeting message.");
-      setShowValidationErrors(true);
-      setCurrentStep(6);
-      return;
-    }
 
-    // Guard: If activating and parameters from Steps 1-5 changed without compiling into Step 6 prompt instructions
-    if (activate && requiresSynthesisWarning) {
-      setErrorMsg(
-        "Parameters modified or prompt is uncompiled. Please click 'Compile & Synthesize' below before activating your voice agent."
-      );
-      toast.warning(
-        "Agent parameters changed! Redirecting to compile prompt & greeting before activation."
-      );
-      setCurrentStep(6);
-      return;
+    if (activate) {
+      if (!agentData.description || !agentData.description.trim()) {
+        setErrorMsg("Please provide an agent description.");
+        setShowValidationErrors(true);
+        setCurrentStep(1);
+        return;
+      }
+      if (!agentData.objective.trim()) {
+        setErrorMsg("Please provide a primary objective for the agent.");
+        setShowValidationErrors(true);
+        setCurrentStep(2);
+        return;
+      }
+      if (!agentData.greeting.trim()) {
+        setErrorMsg("Please provide a spoken greeting message.");
+        setShowValidationErrors(true);
+        setCurrentStep(6);
+        return;
+      }
+
+      // Guard: If activating and parameters from Steps 1-5 changed without compiling into Step 6 prompt instructions
+      if (requiresSynthesisWarning) {
+        setErrorMsg(
+          "Parameters modified or prompt is uncompiled. Please click 'Compile & Synthesize' below before activating your voice agent."
+        );
+        toast.warning(
+          "Agent parameters changed! Redirecting to compile prompt & greeting before activation."
+        );
+        setCurrentStep(6);
+        return;
+      }
     }
 
     try {
       setSaving(true);
       setErrorMsg(null);
-      await onSave(agentData, activate);
+      await onSave({ ...agentData, status: activate ? "ACTIVE" : "DRAFT" }, activate);
       onClose();
     } catch (err: any) {
       setErrorMsg(err.message || "Failed to save agent configuration.");
@@ -388,8 +391,13 @@ export function AgentEditorModal({
                 onClick={() => handleSaveAction(false)}
                 leftIcon={<Save className="w-3.5 h-3.5" />}
                 className="cursor-pointer text-xs h-8 px-3"
+                title={
+                  agentData.status === "ACTIVE"
+                    ? "Save changes as Draft (unpublishes from live calls until re-activated)"
+                    : "Save work-in-progress as Draft"
+                }
               >
-                Save Draft
+                {agentData.status === "ACTIVE" ? "Save as Draft" : "Save Draft"}
               </Button>
               <Button
                 type="button"

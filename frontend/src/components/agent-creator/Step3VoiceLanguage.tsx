@@ -1072,7 +1072,7 @@ export function Step3VoiceLanguage({
             {selectedEngine === "sonic" ? (
               <span className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-medium">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                Cartesia Sonic Active • Sub-100ms streaming TTS &amp; natural breathing
+                Sonic Voice Active • Ultra-fast streaming voice &amp; natural breathing
               </span>
             ) : (
               <span className="flex items-center gap-1.5 text-[var(--color-muted)] font-medium">
@@ -1730,7 +1730,7 @@ export function Step3VoiceLanguage({
             <Cpu className="w-3.5 h-3.5 text-[var(--color-primary)]" />
             <span>Advanced AI Model Settings (Optional)</span>
             <InfoTooltip
-              content="Configure underlying LLM model, temperature variability, and token response limits."
+              content="Configure the AI reasoning model, response creativity, and length limits."
               position="top"
             />
           </div>
@@ -1743,7 +1743,7 @@ export function Step3VoiceLanguage({
             <div className="space-y-2">
               <div className="flex items-center gap-1">
                 <label className="block text-xs font-semibold text-[var(--color-heading)]">
-                  Conversational LLM Model
+                  Conversational AI Model
                 </label>
                 <InfoTooltip
                   content="The reasoning model that interprets user intent and generates conversation replies."

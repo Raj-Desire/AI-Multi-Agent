@@ -985,7 +985,7 @@ export const LLM_MODELS = [
   {
     id: "gpt-4o-mini",
     provider: "open_ai",
-    name: "GPT-4o Mini (OpenAI)",
+    name: "GPT-4o Mini",
     description: "Fast responses, highly reliable for real-time conversational telephony.",
     speed: "Ultra-Fast (<400ms)",
     quality: "High Quality",
@@ -995,7 +995,7 @@ export const LLM_MODELS = [
   {
     id: "gpt-4o",
     provider: "open_ai",
-    name: "GPT-4o (OpenAI)",
+    name: "GPT-4o",
     description: "Deep reasoning, high-complexity multi-step decision making.",
     speed: "Fast (<700ms)",
     quality: "Highest Quality",
@@ -1062,7 +1062,7 @@ export const CREATOR_STEPS = [
     id: 3,
     label: "Voice & Speech",
     title: "Voice, Speech & AI Model",
-    subtitle: "Choose spoken voice, audio speed, language, and LLM engine",
+    subtitle: "Choose spoken voice, audio speed, language, and AI model",
     description: "Pick natural voice avatars, listening language, playback speed, and select the underlying AI model (e.g., GPT-4o Mini, Gemini)."
   },
   {

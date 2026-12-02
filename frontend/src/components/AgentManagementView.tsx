@@ -308,22 +308,26 @@ export function AgentManagementView({ onNavigateToDialer, onEditorDirtyChange }:
   async function handleSaveAgent(agent: AgentConfig, activate: boolean) {
     try {
       setStatusMessage(null);
-      if (activate) agent.status = "ACTIVE";
+      const agentToSave: AgentConfig = {
+        ...agent,
+        status: activate ? "ACTIVE" : "DRAFT"
+      };
+      const actionVerb = activate ? "deployed and activated" : "saved as Draft";
 
-      if (agent.agent_id && agents.some((a) => a.agent_id === agent.agent_id)) {
-        await fetchApi<AgentConfig>(`/agents/${agent.agent_id}`, {
+      if (agentToSave.agent_id && agents.some((a) => a.agent_id === agentToSave.agent_id)) {
+        await fetchApi<AgentConfig>(`/agents/${agentToSave.agent_id}`, {
           method: "PUT",
-          body: JSON.stringify(agent)
+          body: JSON.stringify(agentToSave)
         });
-        setStatusMessage({ type: "success", text: `Agent "${agent.name}" updated successfully (Version incremented).` });
-        toast.success(`Agent "${agent.name}" updated successfully.`);
+        setStatusMessage({ type: "success", text: `Agent "${agentToSave.name}" ${actionVerb} (Version incremented).` });
+        toast.success(`Agent "${agentToSave.name}" ${actionVerb}.`);
       } else {
         await fetchApi<AgentConfig>("/agents", {
           method: "POST",
-          body: JSON.stringify(agent)
+          body: JSON.stringify(agentToSave)
         });
-        setStatusMessage({ type: "success", text: `Agent "${agent.name}" created successfully!` });
-        toast.success(`Agent "${agent.name}" created successfully!`);
+        setStatusMessage({ type: "success", text: `Agent "${agentToSave.name}" ${actionVerb}!` });
+        toast.success(`Agent "${agentToSave.name}" ${actionVerb}!`);
       }
       await loadData();
     } catch (err: any) {
@@ -351,9 +355,15 @@ export function AgentManagementView({ onNavigateToDialer, onEditorDirtyChange }:
   }
 
   async function handleToggleStatus(agent: AgentConfig) {
+    const upperStatus = (agent.status || "").toUpperCase();
+    if (upperStatus === "DRAFT" && (!agent.system_prompt?.trim() || !agent.greeting?.trim())) {
+      toast.warning("Please complete and compile this draft in Studio before activating.");
+      openStudioWithTransition(agent, `Opening ${agent.name}...`);
+      return;
+    }
     try {
       setStatusMessage(null);
-      const action = agent.status.toUpperCase() === "ACTIVE" ? "deactivate" : "activate";
+      const action = upperStatus === "ACTIVE" ? "deactivate" : "activate";
       await fetchApi<AgentConfig>(`/agents/${agent.agent_id}/${action}`, {
         method: "POST"
       });
@@ -626,12 +636,26 @@ export function AgentManagementView({ onNavigateToDialer, onEditorDirtyChange }:
       header: "Status",
       sortable: true,
       render: (a) => {
-        const isActive = a.status.toUpperCase() === "ACTIVE";
+        const upperStatus = (a.status || "INACTIVE").toUpperCase();
+        const isActive = upperStatus === "ACTIVE";
+        const isDraft = upperStatus === "DRAFT";
         return (
           <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium border bg-[var(--color-surface)] border-[var(--color-border)]">
-            <span className={`w-1.5 h-1.5 rounded-full ${isActive ? "bg-emerald-500 animate-pulse" : "bg-slate-400"}`} />
-            <span className={isActive ? "text-emerald-600 dark:text-emerald-400 font-semibold" : "text-[var(--color-muted)]"}>
-              {isActive ? "Active" : "Inactive"}
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                isActive ? "bg-emerald-500 animate-pulse" : isDraft ? "bg-amber-500" : "bg-slate-400"
+              }`}
+            />
+            <span
+              className={
+                isActive
+                  ? "text-emerald-600 dark:text-emerald-400 font-semibold"
+                  : isDraft
+                    ? "text-amber-600 dark:text-amber-400 font-semibold"
+                    : "text-[var(--color-muted)]"
+              }
+            >
+              {isActive ? "Active" : isDraft ? "Draft" : "Inactive"}
             </span>
           </div>
         );
@@ -705,7 +729,13 @@ export function AgentManagementView({ onNavigateToDialer, onEditorDirtyChange }:
                     ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-amber-500/15 hover:text-amber-500 hover:border-amber-500/30"
                     : "border-[var(--color-border)] bg-[var(--color-surface-muted)] text-[var(--color-muted)] hover:bg-emerald-500/15 hover:text-emerald-500 hover:border-emerald-500/30"
                 }`}
-                title={isActive ? "Agent is Active (Click to Deactivate)" : "Agent is Inactive (Click to Activate)"}
+                title={
+                  isActive
+                    ? "Agent is Active (Click to Deactivate)"
+                    : a.status.toUpperCase() === "DRAFT"
+                      ? "Agent is a Draft (Click to Activate)"
+                      : "Agent is Inactive (Click to Activate)"
+                }
                 aria-label={isActive ? "Deactivate Agent" : "Activate Agent"}
               >
                 {isActive ? <Power className="w-3.5 h-3.5" /> : <PowerOff className="w-3.5 h-3.5" />}
@@ -1287,13 +1317,13 @@ export function AgentManagementView({ onNavigateToDialer, onEditorDirtyChange }:
               <h4 className="text-xs font-semibold text-[var(--color-heading)] mb-2">Voice & AI Architecture</h4>
               <div className="p-3 border border-[var(--color-border)] rounded-[var(--radius-main,0.375rem)] space-y-2">
                 <div className="flex justify-between">
-                  <span className="text-[var(--color-muted)]">TTS Voice:</span>
+                  <span className="text-[var(--color-muted)]">Voice:</span>
                   <span className="font-mono font-medium text-[var(--color-heading)]">
                     {formatVoiceDisplay(selectedAgentDetail.voice?.voice, voiceNames).name} ({selectedAgentDetail.voice?.speed || 0.95}x)
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-[var(--color-muted)]">Conversational LLM:</span>
+                  <span className="text-[var(--color-muted)]">AI Model:</span>
                   <span className="font-mono font-medium text-[var(--color-heading)]">
                     {selectedAgentDetail.llm?.model} (temp: {selectedAgentDetail.llm?.temperature})
                   </span>

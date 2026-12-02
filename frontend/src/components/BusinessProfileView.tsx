@@ -58,6 +58,7 @@ export function BusinessProfileView() {
   const [documents, setDocuments] = useState<KnowledgeDocument[]>([]);
   const [loadingDocs, setLoadingDocs] = useState(false);
   const [uploadingDoc, setUploadingDoc] = useState(false);
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
   const [updatingDocId, setUpdatingDocId] = useState<string | null>(null);
   const [docCategory, setDocCategory] = useState("Product Manual");
   const [docDescription, setDocDescription] = useState("");
@@ -92,11 +93,18 @@ export function BusinessProfileView() {
     }
   }
 
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files || files.length === 0) return;
+  const uploadDocumentFile = async (file: File) => {
+    if (uploadingDoc) return;
+    const ext = file.name.split(".").pop()?.toLowerCase() || "";
+    if (!["pdf", "docx", "doc", "txt"].includes(ext)) {
+      toast.error("Unsupported file format. Please upload a PDF, DOCX, DOC, or TXT file.");
+      return;
+    }
+    if (file.size > 25 * 1024 * 1024) {
+      toast.error("File is too large. Maximum supported size is 25MB.");
+      return;
+    }
 
-    const file = files[0];
     const formData = new FormData();
     formData.append("file", file);
     formData.append("category", docCategory);
@@ -112,7 +120,7 @@ export function BusinessProfileView() {
       });
       if (res) {
         toast.success(`"${res.title}" indexed successfully!`, {
-          description: `Created ${res.total_chunks} vector chunks ready for AI spoken RAG.`
+          description: `Processed ${res.total_chunks} knowledge sections ready for AI voice search.`
         });
         setDocDescription("");
         if (fileInputRef.current) fileInputRef.current.value = "";
@@ -124,6 +132,36 @@ export function BusinessProfileView() {
     } finally {
       setUploadingDoc(false);
     }
+  };
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    await uploadDocumentFile(files[0]);
+  };
+
+  const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!uploadingDoc) setIsDraggingFile(true);
+  };
+
+  const handleDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+      setIsDraggingFile(false);
+    }
+  };
+
+  const handleDrop = async (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingFile(false);
+    if (uploadingDoc) return;
+    const files = e.dataTransfer.files;
+    if (!files || files.length === 0) return;
+    await uploadDocumentFile(files[0]);
   };
 
   const triggerReupload = (docId: string) => {
@@ -197,7 +235,7 @@ export function BusinessProfileView() {
       }
     } catch (err: any) {
       console.error("Search query failed:", err);
-      toast.error("Vector search failed.");
+      toast.error("Knowledge search failed.");
     } finally {
       setSearching(false);
     }
@@ -210,7 +248,7 @@ export function BusinessProfileView() {
       await fetchApi(`/knowledge/documents/${deleteConfirmItem.id}`, {
         method: "DELETE"
       });
-      toast.success("Document and vector embeddings deleted.");
+      toast.success("Document deleted from Knowledge Base.");
       await loadDocuments();
       setDeleteConfirmItem(null);
     } catch (err: any) {
@@ -225,7 +263,7 @@ export function BusinessProfileView() {
     <div className="space-y-6">
       <PageHeader
         title="Knowledge Base"
-        description="Upload documents your voice agents can search during calls (vector RAG). Attach them to an agent in the agent creator; business details, services and hours are set per agent."
+        description="Upload documents your voice agents can search during calls. Attach them to an agent in the agent creator; business details, services and hours are set per agent."
         badge={
           !canEdit ? (
             <Badge variant="neutral" className="text-[10px] py-1 px-2 gap-1 flex items-center">
@@ -247,11 +285,11 @@ export function BusinessProfileView() {
                     Index Knowledge Document (PDF, DOCX, TXT)
                   </h3>
                   <p className="text-[11px] text-[var(--color-muted)] mt-0.5">
-                    Uploaded documents are parsed, chunked, and vector-embedded into Azure Cosmos DB for instant voice agent retrieval.
+                    Uploaded documents are automatically indexed so your AI voice agents can find accurate answers during calls.
                   </p>
                 </div>
                 <Badge variant="primary" className="text-[10px] py-0.5 px-2 font-mono">
-                  Cosmos DB Vector Engine
+                  AI Knowledge Index
                 </Badge>
               </div>
 
@@ -286,8 +324,16 @@ export function BusinessProfileView() {
               </div>
 
               <div
-                onClick={() => fileInputRef.current?.click()}
-                className="border-2 border-dashed border-[var(--color-border)] hover:border-[var(--color-primary)] bg-[var(--color-surface-muted)]/50 p-6 rounded-[var(--radius-main,0.375rem)] text-center cursor-pointer transition-colors group"
+                onClick={() => !uploadingDoc && fileInputRef.current?.click()}
+                onDragEnter={handleDragOver}
+                onDragOver={handleDragOver}
+                onDragLeave={handleDragLeave}
+                onDrop={handleDrop}
+                className={`border-2 border-dashed p-6 rounded-[var(--radius-main,0.375rem)] text-center cursor-pointer transition-colors group ${
+                  isDraggingFile
+                    ? "border-[var(--color-primary)] bg-[var(--color-primary)]/10"
+                    : "border-[var(--color-border)] hover:border-[var(--color-primary)] bg-[var(--color-surface-muted)]/50"
+                }`}
               >
                 <input
                   type="file"
@@ -306,7 +352,7 @@ export function BusinessProfileView() {
                   </div>
                   <div>
                     <p className="text-xs font-semibold text-[var(--color-heading)]">
-                      {uploadingDoc ? "Parsing & Generating Vector Embeddings..." : "Click to select a file or drag & drop"}
+                      {uploadingDoc ? "Processing & Indexing Document..." : "Click to select a file or drag & drop"}
                     </p>
                     <p className="text-[11px] text-[var(--color-muted)] mt-0.5">
                       Supports PDF, Microsoft Word (.docx), and Plain Text (.txt) up to 25MB
@@ -360,7 +406,7 @@ export function BusinessProfileView() {
                         </Badge>
                       </div>
                       <div className="flex items-center gap-3 text-[11px] text-[var(--color-muted)]">
-                        <span>{doc.total_chunks} vector chunks</span>
+                        <span>{doc.total_chunks} sections</span>
                         <span>•</span>
                         <span>{Math.round(doc.file_size_bytes / 1024)} KB</span>
                         <span>•</span>
@@ -416,10 +462,10 @@ export function BusinessProfileView() {
               <div>
                 <h3 className="text-xs font-bold text-[var(--color-heading)] uppercase tracking-wider flex items-center gap-1.5">
                   <Zap className="w-4 h-4 text-amber-500" />
-                  Vector Retrieval Sandbox (RAG Test)
+                  Knowledge Search Test
                 </h3>
                 <p className="text-[11px] text-[var(--color-muted)] mt-0.5">
-                  Test semantic queries against your Azure Cosmos DB vector index to verify exact retrieval latency and matching accuracy.
+                  Test natural-language questions against your uploaded documents to verify answer accuracy and response speed.
                 </p>
               </div>
               {searchLatency !== null && (
@@ -448,7 +494,7 @@ export function BusinessProfileView() {
                 leftIcon={<Search className="w-3.5 h-3.5" />}
                 className="cursor-pointer h-9 px-4 text-xs shrink-0"
               >
-                {searching ? "Searching..." : "Test Vector Search"}
+                {searching ? "Searching..." : "Test Search"}
               </Button>
             </form>
 
@@ -510,7 +556,7 @@ export function BusinessProfileView() {
                 "{deleteConfirmItem?.title}"
               </p>
               <p className="text-[11px] text-[var(--color-muted)] mt-2">
-                This item and its vector embeddings will be permanently purged from your Cosmos DB Knowledge Base.
+                This document and its indexed content will be permanently removed from your Knowledge Base.
               </p>
             </div>
           </div>

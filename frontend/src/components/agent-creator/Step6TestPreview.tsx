@@ -74,7 +74,7 @@ export function Step6TestPreview({ agentData, onTestCall }: Step6TestPreviewProp
                   {voiceLabel} ({agentData.voice?.speed || 1.0}x)
                 </span>
                 <span className="text-[11px] text-[var(--color-muted)] block font-mono mt-0.5">
-                  LLM: {agentData.llm?.model || "gpt-4o-mini"}
+                  Model: {agentData.llm?.model || "gpt-4o-mini"}
                 </span>
               </div>
 

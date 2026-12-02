@@ -747,19 +747,19 @@ export function CallDetailDrawer({
 
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
                       <div className="p-2 rounded bg-[var(--color-surface-muted)]">
-                        <span className="text-[10px] text-[var(--color-muted)] block">STT Latency</span>
+                        <span className="text-[10px] text-[var(--color-muted)] block">Speech Recognition</span>
                         <strong className="font-mono text-[var(--color-heading)]">
                           {Math.round(call.latency_metrics.stt_latency_ms || 0)} ms
                         </strong>
                       </div>
                       <div className="p-2 rounded bg-[var(--color-surface-muted)]">
-                        <span className="text-[10px] text-[var(--color-muted)] block">LLM Think Latency</span>
+                        <span className="text-[10px] text-[var(--color-muted)] block">AI Response</span>
                         <strong className="font-mono text-[var(--color-heading)]">
                           {Math.round(call.latency_metrics.llm_latency_ms || 0)} ms
                         </strong>
                       </div>
                       <div className="p-2 rounded bg-[var(--color-surface-muted)]">
-                        <span className="text-[10px] text-[var(--color-muted)] block">TTS Synthesis</span>
+                        <span className="text-[10px] text-[var(--color-muted)] block">Voice Synthesis</span>
                         <strong className="font-mono text-[var(--color-heading)]">
                           {Math.round(call.latency_metrics.tts_latency_ms || 0)} ms
                         </strong>

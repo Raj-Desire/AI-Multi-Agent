@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import {
+  AlertTriangle,
   Bot,
   Check,
   Key,
@@ -13,6 +14,7 @@ import {
   Zap,
 } from "lucide-react";
 import { fetchApi } from "../api-client";
+import { findMatchingPhoneNumber } from "../utils/phone";
 import { AvailableAgentsResponse, PlivoConfig } from "../types";
 import { Alert } from "./ui/Alert";
 import { Badge } from "./ui/Badge";
@@ -20,6 +22,7 @@ import { Button } from "./ui/Button";
 import { FormSection } from "./ui/FormSection";
 import { Input } from "./ui/Input";
 import { LoadingState } from "./ui/LoadingState";
+import { Modal } from "./ui/Modal";
 import { PageHeader } from "./ui/PageHeader";
 import { StatusIndicator } from "./ui/StatusIndicator";
 import { Tabs } from "./ui/Tabs";
@@ -51,6 +54,9 @@ export function PlivoSettingsForm() {
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [fetching, setFetching] = useState(false);
+  const [verifyingNumber, setVerifyingNumber] = useState(false);
+  const [accountNumbers, setAccountNumbers] = useState<string[] | null>(null);
+  const [numberWarningModal, setNumberWarningModal] = useState<string | null>(null);
   const [message, setMessage] = useState<Message | null>(null);
 
   function applyConfig(data: PlivoConfig | null) {
@@ -89,26 +95,86 @@ export function PlivoSettingsForm() {
     };
   }, []);
 
-  function addNumber() {
-    const value = newNumber.trim();
-    if (value && !phoneNumbers.includes(value)) setPhoneNumbers([...phoneNumbers, value]);
-    setNewNumber("");
+  async function fetchAccountNumbers(): Promise<string[]> {
+    const found = await fetchApi<string[]>("/plivo/fetch-numbers", {
+      method: "POST",
+      body: JSON.stringify({ auth_id: authId, auth_token: authToken }),
+    });
+    const list = found || [];
+    setAccountNumbers(list);
+    return list;
   }
 
-  function saveEdit(index: number) {
+  async function addNumber() {
+    const value = newNumber.trim();
+    if (!value) return;
+    if (findMatchingPhoneNumber(value, phoneNumbers)) {
+      setMessage({ text: `Phone number ${value} is already added.`, type: "danger" });
+      return;
+    }
+    if (!authId.trim() || !authToken.trim()) {
+      setNumberWarningModal(value);
+      return;
+    }
+
+    try {
+      setVerifyingNumber(true);
+      setMessage(null);
+      const numbers = accountNumbers ?? (await fetchAccountNumbers());
+      const matched = findMatchingPhoneNumber(value, numbers);
+      if (!matched) {
+        setNumberWarningModal(value);
+        return;
+      }
+      if (findMatchingPhoneNumber(matched, phoneNumbers)) {
+        setMessage({ text: `Phone number ${matched} is already added.`, type: "danger" });
+        return;
+      }
+      setPhoneNumbers([...phoneNumbers, matched]);
+      setNewNumber("");
+    } catch (e: any) {
+      setMessage({ text: e.message || "Could not verify phone number with your account.", type: "danger" });
+    } finally {
+      setVerifyingNumber(false);
+    }
+  }
+
+  async function saveEdit(index: number) {
     const value = editingValue.trim();
-    if (value) setPhoneNumbers(phoneNumbers.map((n, i) => (i === index ? value : n)));
-    setEditingIndex(null);
+    if (!value) return;
+    const otherNumbers = phoneNumbers.filter((_, i) => i !== index);
+    if (findMatchingPhoneNumber(value, otherNumbers)) {
+      setMessage({ text: `Phone number ${value} is already added.`, type: "danger" });
+      return;
+    }
+    if (!authId.trim() || !authToken.trim()) {
+      setNumberWarningModal(value);
+      return;
+    }
+
+    try {
+      setVerifyingNumber(true);
+      setMessage(null);
+      const numbers = accountNumbers ?? (await fetchAccountNumbers());
+      const matched = findMatchingPhoneNumber(value, numbers);
+      if (!matched) {
+        setNumberWarningModal(value);
+        return;
+      }
+      setPhoneNumbers(phoneNumbers.map((n, i) => (i === index ? matched : n)));
+      setEditingIndex(null);
+    } catch (e: any) {
+      setMessage({ text: e.message || "Could not verify phone number with your account.", type: "danger" });
+    } finally {
+      setVerifyingNumber(false);
+    }
   }
 
   async function handleFetchNumbers() {
     try {
       setFetching(true);
       setMessage(null);
-      const found = await fetchApi<string[]>("/plivo/fetch-numbers", {
-        method: "POST",
-        body: JSON.stringify({ auth_id: authId, auth_token: authToken }),
-      });
+      const found = await fetchAccountNumbers();
       setPhoneNumbers(Array.from(new Set([...phoneNumbers, ...found])));
       setMessage({ text: `${found.length} number(s) found on the account.`, type: "success" });
     } catch (e: any) {
@@ -291,7 +357,7 @@ export function PlivoSettingsForm() {
                       }
                     }}
                   />
-                  <Button type="button" variant="secondary" size="sm" onClick={addNumber} leftIcon={<Plus className="w-3.5 h-3.5" />}>
+                  <Button type="button" variant="secondary" size="sm" onClick={addNumber} isLoading={verifyingNumber} leftIcon={<Plus className="w-3.5 h-3.5" />}>
                     Add Number
                   </Button>
                 </div>
@@ -435,6 +501,34 @@ export function PlivoSettingsForm() {
           </div>
         )}
       </form>
+
+      <Modal
+        isOpen={!!numberWarningModal}
+        onClose={() => setNumberWarningModal(null)}
+        title="Number Not Found in Account"
+        maxWidth="sm"
+        footer={
+          <Button type="button" variant="primary" size="sm" onClick={() => setNumberWarningModal(null)}>
+            OK
+          </Button>
+        }
+      >
+        <div className="space-y-3 text-xs">
+          <div className="flex items-start gap-3 p-3 rounded-[var(--radius-main,0.375rem)] bg-amber-500/10 border border-amber-500/20">
+            <div className="w-8 h-8 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+              <AlertTriangle className="w-4 h-4" />
+            </div>
+            <div className="min-w-0 flex-1 space-y-1">
+              <p className="font-semibold font-mono text-[var(--color-heading)] text-sm">
+                {numberWarningModal}
+              </p>
+              <p className="text-[var(--color-text)] leading-relaxed">
+                This number is not in your connected account. Please purchase the number from your account or contact your administrator.
+              </p>
+            </div>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

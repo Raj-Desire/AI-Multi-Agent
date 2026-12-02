@@ -715,7 +715,7 @@ export function AIAgentDialerView({
                   </div>
                   {/* <div className="flex items-center gap-1 text-[var(--color-muted)]">
                     <Cpu className="w-3 h-3 text-[var(--color-primary)]" />
-                    <span>LLM: <strong className="text-[var(--color-heading)] font-mono">{selectedAgent.llm?.model}</strong></span>
+                    <span>AI Model: <strong className="text-[var(--color-heading)] font-mono">{selectedAgent.llm?.model}</strong></span>
                   </div> */}
                 </div>
                 <p className="text-[11px] text-[var(--color-muted)] italic line-clamp-2">

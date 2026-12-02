@@ -768,7 +768,7 @@ export function Step2RoleConversation({
                   <FileText className="w-4 h-4 text-[var(--color-primary)]" />
                   <div>
                     <h4 className="text-xs font-bold text-[var(--color-heading)] flex items-center gap-1.5">
-                      <span>Attached Knowledge Documents (Vector RAG)</span>
+                      <span>Attached Knowledge Documents</span>
                       <InfoTooltip
                         content="Select specific uploaded documents (e.g. Hotel Menu, Clinic FAQs, Real Estate Brochure) to isolate the agent's knowledge search and prevent cross-brand confusion."
                         position="top"

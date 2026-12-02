@@ -48,7 +48,7 @@ const PRODUCT_PAGES: PageAuditItem[] = [
     name: "Voice Agent Studio",
     route: "/:orgId/voice-agent",
     category: "Core Application",
-    elements: ["Agent Prompt Editor", "LLM Parameter Sliders", "Voice Selector", "Test Call Simulator"],
+    elements: ["Agent Prompt Editor", "AI Model Parameter Sliders", "Voice Selector", "Test Call Simulator"],
   },
   {
     id: "agents",

@@ -60,10 +60,20 @@ export function AgentStepHeader({
                 {initialAgent ? `Edit: ${agentData.name || initialAgent.name}` : (agentData.name || "Create AI Voice Agent")}
               </h1>
               <Badge
-                variant={agentData.status === "ACTIVE" ? "success" : "neutral"}
+                variant={
+                  agentData.status === "ACTIVE"
+                    ? "success"
+                    : agentData.status === "INACTIVE"
+                      ? "neutral"
+                      : "warning"
+                }
                 className="text-[10px] py-0 px-1.5 font-medium"
               >
-                {agentData.status === "ACTIVE" ? "Active" : "Draft"}
+                {agentData.status === "ACTIVE"
+                  ? "Active"
+                  : agentData.status === "INACTIVE"
+                    ? "Inactive"
+                    : "Draft"}
               </Badge>
             </div>
             <p className="text-[11px] text-[var(--color-muted)]">
@@ -127,8 +137,13 @@ export function AgentStepHeader({
           onClick={() => onSave(false)}
           leftIcon={<Save className="w-3.5 h-3.5" />}
           className="cursor-pointer text-xs h-8 px-3"
+          title={
+            agentData.status === "ACTIVE"
+              ? "Save changes as Draft (unpublishes from live calls until re-activated)"
+              : "Save work-in-progress as Draft"
+          }
         >
-          Save Draft
+          {agentData.status === "ACTIVE" ? "Save as Draft" : "Save Draft"}
         </Button>
 
         <Button
