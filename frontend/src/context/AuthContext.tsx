@@ -7,6 +7,91 @@ import { fetchApi, LIVE } from "../api-client";
 const SESSION_RETRY_DELAYS_MS = [1000, 2500, 5000, 9000];
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// Warn this long before the session ends (the token's own expiry is the configured session timeout)
+const EXPIRY_WARNING_MS = 5 * 60 * 1000;
+
+// Reads the expiry (ms since epoch) from the token payload. Only used for the countdown; the server still enforces expiry.
+function getTokenExpiryMs(token: string | null): number | null {
+  if (!token) return null;
+  try {
+    const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+    return typeof payload.exp === "number" ? payload.exp * 1000 : null;
+  } catch {
+    return null;
+  }
+}
+
+const SessionExpiryWarning: React.FC<{
+  token: string | null;
+  onExtend: () => Promise<void>;
+  onExpired: () => void;
+}> = ({ token, onExtend, onExpired }) => {
+  const [remainingMs, setRemainingMs] = useState<number | null>(null);
+  const [extending, setExtending] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    const expiry = getTokenExpiryMs(token);
+    if (!expiry) {
+      setRemainingMs(null);
+      return;
+    }
+    setFailed(false);
+    const tick = () => {
+      const left = expiry - Date.now();
+      if (left <= 0) {
+        onExpired();
+      } else {
+        setRemainingMs(left);
+      }
+    };
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [token]);
+
+  if (remainingMs === null || remainingMs > EXPIRY_WARNING_MS) return null;
+
+  const mins = Math.floor(remainingMs / 60000);
+  const secs = Math.floor((remainingMs % 60000) / 1000).toString().padStart(2, "0");
+
+  const extend = async () => {
+    setExtending(true);
+    setFailed(false);
+    try {
+      await onExtend();
+    } catch {
+      setFailed(true);
+    } finally {
+      setExtending(false);
+    }
+  };
+
+  return (
+    <div
+      role="alert"
+      style={{
+        position: "fixed", top: 16, left: "50%", transform: "translateX(-50%)", zIndex: 10000,
+        background: "#fff7e6", color: "#7a4b00", border: "1px solid #f0b34a", borderRadius: 8,
+        padding: "10px 16px", boxShadow: "0 4px 16px rgba(0,0,0,0.2)", display: "flex", gap: 12, alignItems: "center",
+      }}
+    >
+      <span>
+        {failed
+          ? "Could not extend your session. Please save your work."
+          : `Your session expires in ${mins}:${secs}. Save your work or stay signed in.`}
+      </span>
+      <button
+        onClick={extend}
+        disabled={extending}
+        style={{ background: "#7a4b00", color: "#fff", border: 0, borderRadius: 6, padding: "6px 12px", cursor: "pointer" }}
+      >
+        {extending ? "Extending..." : "Stay signed in"}
+      </button>
+    </div>
+  );
+};
+
 interface AuthContextType {
   user: AuthUser | null;
   token: string | null;
@@ -102,12 +187,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     window.location.href = "/";
   };
 
+  const extendSession = async () => {
+    const res = await fetchApi<{ access_token: string }>("/auth/refresh", { method: "POST" });
+    localStorage.setItem("desire_token", res.access_token);
+    setToken(res.access_token);
+  };
+
+  const expireSession = () => {
+    localStorage.removeItem("desire_token");
+    setToken(null);
+    setUser(null);
+    window.location.href = "/";
+  };
+
   const isSuperAdmin = user?.role === "superadmin";
   const isAdmin = user?.role === "admin" || user?.role === "superadmin";
 
   return (
     <AuthContext.Provider value={{ user, token, isLoading, isAdmin, isSuperAdmin, login, logout, sessionError, retrySession }}>
       {children}
+      {user && <SessionExpiryWarning token={token} onExtend={extendSession} onExpired={expireSession} />}
     </AuthContext.Provider>
   );
 };

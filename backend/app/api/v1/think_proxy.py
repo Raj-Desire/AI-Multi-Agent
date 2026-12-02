@@ -471,6 +471,36 @@ def _openai_error(status_code: int, message: str, err_type: str, code: Any) -> J
     )
 
 
+CONTENT_FILTER_SPOKEN_REPLY = (
+    "I'm only able to help with questions about our services. Is there something about those I can help you with?"
+)
+
+
+def _is_content_filter_error(status_code: int, raw: str) -> bool:
+    """True when the LLM refused the caller's words (jailbreak or policy filter), as opposed to an outage."""
+    return status_code == 400 and ("content_filter" in raw or "ResponsibleAIPolicyViolation" in raw)
+
+
+def _content_filter_fallback(is_stream: bool, model: str = "") -> Any:
+    """A short in-character spoken line, so the caller hears a reply instead of silence when the LLM filters their input."""
+    base = {"id": "chatcmpl-filtered", "model": model or "fallback", "created": 0}
+    if not is_stream:
+        return {
+            **base, "object": "chat.completion",
+            "choices": [{"index": 0, "finish_reason": "stop",
+                         "message": {"role": "assistant", "content": CONTENT_FILTER_SPOKEN_REPLY}}],
+        }
+
+    async def _gen():
+        yield "data: " + json.dumps({**base, "object": "chat.completion.chunk", "choices": [
+            {"index": 0, "delta": {"role": "assistant", "content": CONTENT_FILTER_SPOKEN_REPLY}, "finish_reason": None}]}) + "\n\n"
+        yield "data: " + json.dumps({**base, "object": "chat.completion.chunk", "choices": [
+            {"index": 0, "delta": {}, "finish_reason": "stop"}]}) + "\n\n"
+        yield "data: [DONE]\n\n"
+
+    return StreamingResponse(_gen(), media_type="text/event-stream")
+
+
 def adapt_body_for_deployment(url: str, body: Dict[str, Any]) -> Dict[str, Any]:
     """GPT-5 / o-series deployments reject temperature and max_tokens, and think before answering by default.
 
@@ -804,6 +834,8 @@ async def think_proxy_chat_completions(
                 f"[ThinkProxy] Upstream LLM returned HTTP {upstream_resp.status_code}: "
                 f"{err_content.decode(errors='replace')[:500]}"
             )
+            if _is_content_filter_error(upstream_resp.status_code, err_content.decode(errors="replace")):
+                return _content_filter_fallback(True, str(body.get("model") or ""))
             # Non-2xx: do NOT commit routing state
             return _openai_error(
                 upstream_resp.status_code,
@@ -828,6 +860,8 @@ async def think_proxy_chat_completions(
 
         if resp.status_code >= 400:
             logger.error(f"[ThinkProxy] Upstream LLM returned error {resp.status_code}: {resp.text}")
+            if _is_content_filter_error(resp.status_code, resp.text):
+                return _content_filter_fallback(False, str(body.get("model") or ""))
             # Do NOT commit state
             return _openai_error(
                 resp.status_code, f"Upstream LLM error: {resp.status_code}", "upstream_error", resp.status_code

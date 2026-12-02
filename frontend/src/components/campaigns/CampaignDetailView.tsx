@@ -1248,7 +1248,7 @@ export function CampaignDetailView({
             <div className="p-4 bg-[var(--color-surface-muted)] rounded-xl border border-[var(--color-border)] space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-bold text-[var(--color-heading)] block text-xs">Schedule & Timezone Rules</span>
-                {campaign.status !== "stopped" && (
+                {(campaign.status === "draft" || campaign.status === "scheduled") && (
                   <Button variant="outline" size="sm" onClick={() => setShowScheduleEditor(true)} className="text-[11px] h-6 px-2">
                     Edit Schedule
                   </Button>

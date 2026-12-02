@@ -378,17 +378,16 @@ class CampaignService:
     ) -> Campaign:
         campaign = await self.get_campaign(ctx, campaign_id)
 
-        reopen_after_extend = False
-        if str(getattr(campaign.status, "value", campaign.status)).lower() == "completed" and payload.schedule is not None:
-            # Completed only because its end date passed? Then extending the schedule continues the unfinished contacts.
-            members_now = await self.member_repo.get_all_by_campaign(campaign_id)
-            reopen_after_extend = any(
-                str(getattr(m.status, "value", m.status)).lower() in ("queued", "retrying") for m in members_now
-            )
-        if campaign.status in [CampaignStatus.COMPLETED, CampaignStatus.STOPPED] and not reopen_after_extend:
+        if campaign.status in [CampaignStatus.COMPLETED, CampaignStatus.STOPPED, CampaignStatus.FAILED]:
             raise HTTPException(
                 status_code=400,
                 detail=f"Cannot edit campaign in {str(campaign.status).upper()} state."
+            )
+
+        if payload.schedule is not None and campaign.status not in [CampaignStatus.DRAFT, CampaignStatus.SCHEDULED]:
+            raise HTTPException(
+                status_code=400,
+                detail="Schedule can only be edited before calling starts (Draft or Scheduled state)."
             )
 
         if payload.name is not None:
@@ -403,9 +402,6 @@ class CampaignService:
         if payload.schedule is not None:
             self._validate_schedule(payload.schedule)
             campaign.schedule = payload.schedule
-            if reopen_after_extend:
-                campaign.status = CampaignStatus.RUNNING
-                campaign.completed_at = None
 
         campaign.updated_at = datetime.now(timezone.utc)
         campaign.updated_by = ctx.email or ctx.user_id

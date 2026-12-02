@@ -89,6 +89,7 @@ export function ProspectImportModal({
   onImportComplete,
 }: ProspectImportModalProps) {
   const [step, setStep] = useState<ImportStep>("upload");
+  const [isDraggingFile, setIsDraggingFile] = useState<boolean>(false);
   const [fileName, setFileName] = useState<string>("");
   const [csvContent, setCsvContent] = useState<string>("");
   const [detectedHeaders, setDetectedHeaders] = useState<string[]>([]);
@@ -160,9 +161,12 @@ export function ProspectImportModal({
     setImportSummary(null);
   };
 
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const processUploadedFile = async (file: File) => {
+    const ext = file.name.split(".").pop()?.toLowerCase() || "";
+    if (!["csv", "xlsx", "xls", "tsv", "txt"].includes(ext)) {
+      toast.error("Invalid file format. Please upload a .csv, .xlsx, .xls, .tsv, or .txt file.");
+      return;
+    }
 
     setFileName(file.name);
     try {
@@ -176,8 +180,9 @@ export function ProspectImportModal({
       const worksheet = workbook.Sheets[firstSheetName];
       const csv = XLSX.utils.sheet_to_csv(worksheet);
 
-      if (!csv || !csv.trim()) {
-        toast.error("The selected file is empty or has no readable records.");
+      const nonEmptyLines = (csv || "").split(/\r?\n/).filter((l) => l.trim().length > 0);
+      if (nonEmptyLines.length < 2) {
+        toast.error("The selected file has no data rows. Please upload a CSV/Excel file with headers and at least one contact row.");
         return;
       }
 
@@ -219,6 +224,37 @@ export function ProspectImportModal({
     }
   };
 
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    await processUploadedFile(file);
+    e.target.value = "";
+  };
+
+  const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingFile(true);
+  };
+
+  const handleDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+      setIsDraggingFile(false);
+    }
+  };
+
+  const handleDrop = async (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingFile(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) {
+      await processUploadedFile(file);
+    }
+  };
+
   const handleValidate = async () => {
     // Check if phone number is mapped
     const hasPhone = Object.values(columnMapping).some((v) => v === "phone_number");
@@ -243,6 +279,15 @@ export function ProspectImportModal({
       });
       setValidationResult(res);
       setStep("validation");
+      if (res.invalid_count > 0 && res.valid_count === 0) {
+        toast.error(
+          `Validation failed: all ${res.invalid_count} row(s) contain invalid data. Fix the errors before importing.`
+        );
+      } else if (res.invalid_count > 0) {
+        toast.warning(
+          `${res.invalid_count} row(s) have validation errors and will be skipped. ${res.valid_count} valid row(s) found.`
+        );
+      }
     } catch (err: any) {
       toast.error(err.message || "Failed to validate CSV file.");
     } finally {
@@ -251,6 +296,10 @@ export function ProspectImportModal({
   };
 
   const handleExecuteImport = async () => {
+    if (!validationResult || validationResult.valid_count === 0) {
+      toast.error("No valid contacts to import. Please fix the validation errors first.");
+      return;
+    }
     const effectiveGroupName = groupMode === "existing" ? selectedExistingGroup.trim() : newGroupName.trim();
     if (!effectiveGroupName) {
       toast.error("Please specify a Contact Group name (either select an existing group or create a new group).");
@@ -334,7 +383,17 @@ export function ProspectImportModal({
         {/* Step 1: Upload */}
         {step === "upload" && (
           <div className="space-y-4 py-4">
-            <div className="border-2 border-dashed border-[var(--color-border)] hover:border-[var(--color-primary)] rounded-[var(--radius-main,0.375rem)] p-8 text-center bg-[var(--color-surface)]/50 transition-colors">
+            <div
+              onDragEnter={handleDragOver}
+              onDragOver={handleDragOver}
+              onDragLeave={handleDragLeave}
+              onDrop={handleDrop}
+              className={`border-2 border-dashed rounded-[var(--radius-main,0.375rem)] p-8 text-center transition-colors ${
+                isDraggingFile
+                  ? "border-[var(--color-primary)] bg-[var(--color-primary)]/10"
+                  : "border-[var(--color-border)] hover:border-[var(--color-primary)] bg-[var(--color-surface)]/50"
+              }`}
+            >
               <UploadCloud className="w-10 h-10 mx-auto text-[var(--color-primary)] mb-3 opacity-80" />
               <p className="text-sm font-semibold text-[var(--color-heading)] mb-1">
                 Select or drag an Excel or CSV file
@@ -665,6 +724,14 @@ export function ProspectImportModal({
             </div>
 
             {/* Error List if any */}
+            {validationResult.valid_count === 0 && (
+              <div className="p-3 bg-rose-500/15 border border-rose-500/40 rounded-[var(--radius-main,0.375rem)] text-xs text-rose-700 dark:text-rose-300 flex items-center gap-2 font-medium">
+                <AlertCircle className="w-4 h-4 shrink-0 text-rose-600 dark:text-rose-400" />
+                <span>
+                  No valid rows found in this file. Please fix the invalid data below or adjust your column mapping before importing.
+                </span>
+              </div>
+            )}
             {validationResult.all_errors.length > 0 && (
               <div className="p-3 bg-rose-500/10 border border-rose-500/30 rounded-[var(--radius-main,0.375rem)] max-h-36 overflow-y-auto">
                 <div className="font-semibold text-rose-600 dark:text-rose-400 text-xs mb-1.5 flex items-center gap-1.5">
@@ -745,6 +812,7 @@ export function ProspectImportModal({
                 variant="primary"
                 size="sm"
                 isLoading={isImporting}
+                disabled={validationResult.valid_count === 0}
                 onClick={handleExecuteImport}
                 leftIcon={<CheckCircle2 className="w-3.5 h-3.5" />}
               >

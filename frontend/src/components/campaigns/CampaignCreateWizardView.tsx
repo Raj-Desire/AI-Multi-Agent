@@ -633,6 +633,12 @@ export function CampaignCreateWizardView({
   const handleDirectCsvFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const ext = file.name.split(".").pop()?.toLowerCase() || "";
+    if (!["csv", "xlsx", "xls"].includes(ext)) {
+      toast.error("Invalid file format. Please upload a .csv, .xlsx, or .xls file.");
+      e.target.value = "";
+      return;
+    }
     setDirectCsvFile(file);
     setDirectCsvFileName(file.name);
     const cleanName = file.name.replace(/\.[^/.]+$/, "").replace(/[^a-zA-Z0-9_-]/g, "_");
@@ -649,8 +655,10 @@ export function CampaignCreateWizardView({
       const worksheet = workbook.Sheets[firstSheetName];
       const csv = XLSX.utils.sheet_to_csv(worksheet);
 
-      if (!csv || !csv.trim()) {
-        toast.error("The selected file is empty.");
+      const nonEmptyLines = (csv || "").split(/\r?\n/).filter((l) => l.trim().length > 0);
+      if (nonEmptyLines.length < 2) {
+        toast.error("The selected file is empty or has no data rows.");
+        setDirectCsvContent("");
         return;
       }
 
@@ -698,6 +706,40 @@ export function CampaignCreateWizardView({
           mapping[h] = "company";
         }
       });
+
+      if (!Object.values(mapping).includes("phone_number")) {
+        toast.error("No phone number column found in file. Please include a column named 'phone' or 'mobile'.");
+        return;
+      }
+
+      const validation = await fetchApi<{
+        valid_count: number;
+        invalid_count: number;
+        all_errors: Array<{ row: number; errors: string[] }>;
+      }>("/prospects/validate-import", {
+        method: "POST",
+        body: JSON.stringify({
+          csv_content: directCsvContent,
+          column_mapping: mapping,
+          default_country_code: directCsvPrefix,
+        }),
+      });
+
+      if (validation.invalid_count > 0) {
+        const sampleErr = validation.all_errors
+          ?.slice(0, 2)
+          .map((item) => `Row ${item.row}: ${item.errors.join(", ")}`)
+          .join(" | ");
+        if (validation.valid_count === 0) {
+          toast.error(
+            `CSV validation failed (${validation.invalid_count} invalid row(s))${sampleErr ? `: ${sampleErr}` : "."}`
+          );
+          return;
+        }
+        toast.warning(
+          `${validation.invalid_count} invalid row(s) will be skipped${sampleErr ? ` (${sampleErr})` : ""}.`
+        );
+      }
 
       const cleanGroup = directCsvGroupName.trim();
       const res = await fetchApi<{ imported_count: number; total_rows: number; updated_count: number }>("/prospects/import", {

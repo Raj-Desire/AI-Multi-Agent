@@ -27,6 +27,25 @@ class TokenResponse(BaseModel):
     token_type: str = "bearer"
     user: UserResponse
 
+def _issue_token(user: Dict[str, Any]) -> str:
+    return create_access_token(data={
+        "sub": user["id"],
+        "email": user["email"],
+        "role": user.get("role", "user"),
+        "organization_id": user.get("organization_id", user["id"]),
+        "org_name": user.get("org_name"),
+        "tv": int(user.get("token_version", 0)),
+    })
+
+class RefreshResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+
+@router.post("/refresh", response_model=RefreshResponse)
+async def refresh(current_user: Dict[str, Any] = Depends(get_current_user)):
+    """Extends the session: a still-valid token is exchanged for a fresh one with a new full lifetime."""
+    return RefreshResponse(access_token=_issue_token(current_user))
+
 @router.post("/login", response_model=TokenResponse)
 async def login(req: LoginRequest, request: Request):
     identifier = req.email.strip()
@@ -58,14 +77,7 @@ async def login(req: LoginRequest, request: Request):
         except Exception as e:
             logger.warning("Password hash upgrade skipped: %s", e)
 
-    access_token = create_access_token(data={
-        "sub": user["id"],
-        "email": user["email"],
-        "role": user.get("role", "user"),
-        "organization_id": user.get("organization_id", user["id"]),
-        "org_name": user.get("org_name"),
-        "tv": int(user.get("token_version", 0)),
-    })
+    access_token = _issue_token(user)
 
     from app.services.activity_log_service import log_login
     await log_login(request, user)
