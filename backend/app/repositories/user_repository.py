@@ -448,6 +448,11 @@ class UserRepository:
         ])
 
     @staticmethod
+    async def revoke_tokens(user: Dict[str, Any]) -> bool:
+        """Invalidates every token issued so far for this user (used by logout)."""
+        return await UserRepository._patch(user, [{"op": "incr", "path": "/token_version", "value": 1}])
+
+    @staticmethod
     async def upgrade_password_hash(user: Dict[str, Any], plain_password: str) -> bool:
         """Re-hashes a verified password with the current algorithm (used to retire legacy SHA-256 rows at login)."""
         hashed = await asyncio.to_thread(hash_password, plain_password)

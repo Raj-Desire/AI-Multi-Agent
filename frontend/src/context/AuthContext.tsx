@@ -14,7 +14,7 @@ interface AuthContextType {
   isAdmin: boolean;
   isSuperAdmin: boolean;
   login: (email: string, password: string) => Promise<void>;
-  logout: () => void;
+  logout: () => Promise<void>;
   sessionError: string | null; // set when the saved session could not be checked because the server did not answer
   retrySession: () => void;
 }
@@ -89,7 +89,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(res.user);
   };
 
-  const logout = () => {
+  const logout = async () => {
+    // Revoke the token on the server first so a copied token stops working, then clear it locally
+    try {
+      await fetchApi("/auth/logout", { method: "POST" });
+    } catch {
+      // Sign out locally even if the server cannot be reached
+    }
     localStorage.removeItem("desire_token");
     setToken(null);
     setUser(null);

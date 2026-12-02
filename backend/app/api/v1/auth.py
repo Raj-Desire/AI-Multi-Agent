@@ -83,6 +83,15 @@ async def login(req: LoginRequest, request: Request):
         )
     )
 
+@router.post("/logout")
+async def logout(current_user: Dict[str, Any] = Depends(get_current_user)):
+    """Server-side sign-out: a token copied before logout stops working."""
+    try:
+        await UserRepository.revoke_tokens(current_user)
+    except Exception as e:
+        logger.warning("Token revocation on logout failed: %s", e)
+    return {"success": True}
+
 @router.get("/me", response_model=UserResponse)
 async def get_me(current_user: Dict[str, Any] = Depends(get_current_user)):
     return UserResponse(

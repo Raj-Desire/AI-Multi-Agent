@@ -57,7 +57,7 @@ def _resolve_jwt_secret() -> str:
 # JWT configuration
 JWT_SECRET = _resolve_jwt_secret()
 JWT_ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_DAYS = float(os.getenv("ACCESS_TOKEN_EXPIRE_DAYS", "7"))
+ACCESS_TOKEN_EXPIRE_DAYS = float(os.getenv("ACCESS_TOKEN_EXPIRE_DAYS", "1"))
 
 
 # ---------------------------------------------------------------------------
