@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, s
 from pydantic import BaseModel, Field
 
 from app.core.dependencies import get_tenant_context, TenantContext
+from app.core.permissions import require_permission
 from app.models.knowledge_document import DocumentMetadata, KnowledgeSearchResult
 from app.services.knowledge_service import knowledge_service
 
@@ -25,7 +26,7 @@ class KnowledgeSearchResponse(BaseModel):
     total_results: int
 
 
-@router.post("/upload", response_model=DocumentMetadata, status_code=status.HTTP_201_CREATED)
+@router.post("/upload", response_model=DocumentMetadata, status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_permission("knowledge", "add"))])
 async def upload_document(
     file: UploadFile = File(...),
     title: Optional[str] = Form(None),
@@ -67,6 +68,31 @@ async def upload_document(
     )
 
     return doc
+
+
+class RenameDocumentPayload(BaseModel):
+    title: str
+
+
+@router.patch("/documents/{document_id}", response_model=DocumentMetadata, status_code=status.HTTP_200_OK)
+async def rename_document(
+    document_id: str,
+    payload: RenameDocumentPayload,
+    tenant: TenantContext = Depends(get_tenant_context),
+):
+    """Rename a knowledge document and refresh its updated_at timestamp."""
+    from datetime import datetime, timezone
+
+    new_title = payload.title.strip()
+    if not new_title:
+        raise HTTPException(status_code=400, detail="Document title cannot be empty")
+
+    doc = await knowledge_service.repo.get_document_by_id(tenant.organization_id, document_id)
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found")
+    doc.title = new_title
+    doc.updated_at = datetime.now(timezone.utc)
+    return await knowledge_service.repo.save_document(doc)
 
 
 @router.put("/documents/{document_id}", response_model=DocumentMetadata, status_code=status.HTTP_200_OK)
@@ -113,7 +139,32 @@ async def update_document(
     return doc
 
 
-@router.get("/documents", response_model=List[DocumentMetadata])
+class RenameDocumentPayload(BaseModel):
+    title: str
+
+
+@router.patch("/documents/{document_id}", response_model=DocumentMetadata, status_code=status.HTTP_200_OK)
+async def rename_document(
+    document_id: str,
+    payload: RenameDocumentPayload,
+    tenant: TenantContext = Depends(get_tenant_context),
+):
+    """Rename a knowledge document and refresh its updated_at timestamp."""
+    from datetime import datetime, timezone
+
+    new_title = payload.title.strip()
+    if not new_title:
+        raise HTTPException(status_code=400, detail="Document title cannot be empty")
+
+    doc = await knowledge_service.repo.get_document_by_id(tenant.organization_id, document_id)
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found")
+    doc.title = new_title
+    doc.updated_at = datetime.now(timezone.utc)
+    return await knowledge_service.repo.save_document(doc)
+
+
+@router.get("/documents", response_model=List[DocumentMetadata], dependencies=[Depends(require_permission("knowledge", "view"))])
 async def list_documents(
     tenant: TenantContext = Depends(get_tenant_context)
 ):
@@ -124,7 +175,32 @@ async def list_documents(
     return docs
 
 
-@router.delete("/documents/{document_id}", status_code=status.HTTP_200_OK)
+class RenameDocumentPayload(BaseModel):
+    title: str
+
+
+@router.patch("/documents/{document_id}", response_model=DocumentMetadata, status_code=status.HTTP_200_OK)
+async def rename_document(
+    document_id: str,
+    payload: RenameDocumentPayload,
+    tenant: TenantContext = Depends(get_tenant_context),
+):
+    """Rename a knowledge document and refresh its updated_at timestamp."""
+    from datetime import datetime, timezone
+
+    new_title = payload.title.strip()
+    if not new_title:
+        raise HTTPException(status_code=400, detail="Document title cannot be empty")
+
+    doc = await knowledge_service.repo.get_document_by_id(tenant.organization_id, document_id)
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found")
+    doc.title = new_title
+    doc.updated_at = datetime.now(timezone.utc)
+    return await knowledge_service.repo.save_document(doc)
+
+
+@router.delete("/documents/{document_id}", status_code=status.HTTP_200_OK, dependencies=[Depends(require_permission("knowledge", "delete"))])
 async def delete_document(
     document_id: str,
     tenant: TenantContext = Depends(get_tenant_context)
@@ -141,7 +217,7 @@ async def delete_document(
     return {"status": "success", "message": f"Document {document_id} and its vector chunks were purged successfully"}
 
 
-@router.post("/reindex", status_code=status.HTTP_200_OK)
+@router.post("/reindex", status_code=status.HTTP_200_OK, dependencies=[Depends(require_permission("knowledge", "update"))])
 async def reindex_knowledge(
     tenant: TenantContext = Depends(get_tenant_context)
 ):

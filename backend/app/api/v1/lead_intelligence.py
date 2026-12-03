@@ -4,6 +4,7 @@ from pydantic import BaseModel, Field
 from fastapi import APIRouter, Depends, Query, Request, Response
 from app.services.activity_log_service import log_action
 from app.core.dependencies import TenantContext, get_tenant_context
+from app.core.permissions import require_permission, require_scope
 from app.schemas.common import ApiResponse
 from app.schemas.lead_intelligence import (
     LeadKPISummary,
@@ -33,6 +34,10 @@ def get_lead_service() -> LeadIntelligenceService:
     return service
 
 
+def _enforce_lead_scope(scope: str, ctx: TenantContext, called_by: Optional[str]) -> Optional[str]:
+    return ctx.user_id if scope == "own" else called_by
+
+
 
 @router.get("/summary", response_model=ApiResponse[LeadKPISummary])
 async def get_summary_kpis(
@@ -43,11 +48,13 @@ async def get_summary_kpis(
     agent_id: Optional[str] = Query(None, description="Filter by AI voice agent ID or 'all'"),
     called_by: Optional[str] = Query(None, description="Filter by the user who placed the calls (user id) or 'all'"),
     ctx: TenantContext = Depends(get_tenant_context),
+    scope: str = Depends(require_scope("lead_intelligence")),
     lead_svc: LeadIntelligenceService = Depends(get_lead_service)
 ):
     """
     Returns organization-wide Lead KPI summary with period-over-period percentage comparison.
     """
+    called_by = _enforce_lead_scope(scope, ctx, called_by)
     res = await lead_svc.get_summary_kpis(
         ctx=ctx,
         date_range=date_range,
@@ -331,7 +338,7 @@ async def execute_lead_action(
     return ApiResponse.ok(ProspectResponse.model_validate(res))
 
 
-@router.get("/export")
+@router.get("/export", dependencies=[Depends(require_permission("lead_intelligence", "export"))])
 async def export_leads_csv(
     request: Request,
     search: Optional[str] = Query(None),

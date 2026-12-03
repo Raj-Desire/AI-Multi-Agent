@@ -4,6 +4,7 @@ from typing import List, Dict, Any, Optional
 from app.repositories.user_repository import UserRepository
 from app.core.dependencies import require_admin
 from app.core.password_policy import validate_password
+from app.core.permissions import resolve_user_permissions
 
 router = APIRouter(prefix="/admin", tags=["Admin Management"])
 
@@ -41,6 +42,7 @@ class UserSummaryResponse(BaseModel):
     org_name: Optional[str] = None
     is_active: bool
     created_at: str
+    permissions: Dict[str, Any] = {}
 
 @router.post("/users", response_model=UserSummaryResponse, status_code=status.HTTP_201_CREATED)
 async def create_user(req: CreateUserRequest, current_admin: Dict[str, Any] = Depends(require_admin)):
@@ -103,7 +105,8 @@ async def list_users(current_admin: Dict[str, Any] = Depends(require_admin)):
             organization_id=u.get("organization_id"),
             org_name=u.get("org_name"),
             is_active=u.get("is_active", True),
-            created_at=u.get("created_at", "")
+            created_at=u.get("created_at", ""),
+            permissions=resolve_user_permissions(u),
         ) for u in users
     ]
 
@@ -211,4 +214,51 @@ async def delete_user(user_id: str, current_admin: Dict[str, Any] = Depends(requ
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to delete user.")
 
     return {"message": f"User {target_user['email']} deleted successfully."}
+
+
+class UpdatePermissionsRequest(BaseModel):
+    permissions: Dict[str, Dict[str, Any]]
+
+
+@router.put("/users/{user_id}/permissions", response_model=UserSummaryResponse)
+async def update_user_permissions(
+    user_id: str,
+    req: UpdatePermissionsRequest,
+    current_admin: Dict[str, Any] = Depends(require_admin),
+):
+    target_user = await UserRepository.get_by_id(user_id)
+    if not target_user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
+
+    if current_admin.get("role") != "superadmin":
+        admin_org_id = current_admin.get("organization_id") or current_admin["id"]
+        target_org_id = target_user.get("organization_id") or target_user["id"]
+        if admin_org_id != target_org_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You do not have permission to modify users from another organization.",
+            )
+        if target_user.get("role") in ["admin", "superadmin"]:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Org Admins cannot modify permissions of Admin accounts.",
+            )
+
+    sanitized = resolve_user_permissions({"role": "user", "permissions": req.permissions})
+    updated = await UserRepository.update_user(user_id, permissions=sanitized)
+    if not updated:
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to update permissions.")
+
+    return UserSummaryResponse(
+        id=updated["id"],
+        username=updated.get("username", "User"),
+        email=updated["email"],
+        role=updated.get("role", "user"),
+        organization_id=updated.get("organization_id"),
+        org_name=updated.get("org_name"),
+        is_active=updated.get("is_active", True),
+        created_at=updated.get("created_at", ""),
+        permissions=resolve_user_permissions(updated),
+    )
+
 

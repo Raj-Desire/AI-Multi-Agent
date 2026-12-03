@@ -2,6 +2,7 @@ from typing import Optional, List, Dict, Any
 from fastapi import APIRouter, Depends, Query, HTTPException, Request, status
 from app.services.activity_log_service import log_action
 from app.core.dependencies import TenantContext, get_tenant_context
+from app.core.permissions import require_permission, require_scope
 from app.schemas.common import ApiResponse
 from app.schemas.prospect import (
     CreateProspectRequest,
@@ -36,7 +37,7 @@ def get_prospect_service() -> ProspectService:
     return prospect_service
 
 
-@router.get("", response_model=ApiResponse[ProspectPaginationResponse])
+@router.get("", response_model=ApiResponse[ProspectPaginationResponse], dependencies=[Depends(require_scope("contacts"))])
 async def list_prospects(
     search: Optional[str] = Query(None, description="Search term for name, phone, email, company, notes"),
     status: Optional[str] = Query(None, description="Filter by status"),
@@ -105,7 +106,7 @@ async def delete_contact_group_post(
 
 
 
-@router.post("", response_model=ApiResponse[ProspectResponse], status_code=status.HTTP_201_CREATED)
+@router.post("", response_model=ApiResponse[ProspectResponse], status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_permission("contacts", "create"))])
 async def create_prospect(
     payload: CreateProspectRequest,
     ctx: TenantContext = Depends(get_tenant_context),
@@ -200,7 +201,7 @@ async def bulk_update_group(
     return ApiResponse.ok({"updated_count": updated_count, "action": payload.action, "tags": payload.tags})
 
 
-@router.post("/bulk/delete", response_model=ApiResponse[Dict[str, Any]])
+@router.post("/bulk/delete", response_model=ApiResponse[Dict[str, Any]], dependencies=[Depends(require_permission("contacts", "delete"))])
 async def bulk_delete_prospects(
     payload: BulkDeleteRequest,
     ctx: TenantContext = Depends(get_tenant_context),
@@ -226,7 +227,7 @@ async def get_prospect(
     return ApiResponse.ok(ProspectResponse.model_validate(prospect))
 
 
-@router.patch("/{prospect_id}", response_model=ApiResponse[ProspectResponse])
+@router.patch("/{prospect_id}", response_model=ApiResponse[ProspectResponse], dependencies=[Depends(require_permission("contacts", "update"))])
 async def update_prospect(
     prospect_id: str,
     payload: UpdateProspectRequest,

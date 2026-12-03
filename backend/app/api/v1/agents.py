@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from typing import List, Dict, Any, Optional
 from fastapi import APIRouter, Depends, HTTPException, Request
 from app.core.dependencies import TenantContext, get_tenant_context
+from app.core.permissions import require_permission, require_scope
 from app.schemas.common import ApiResponse
 from app.agents.configuration import AgentConfiguration, PromptVersionSnapshot, PromptTestCase
 from app.services.agent_service import AgentService
@@ -246,7 +247,7 @@ def get_agent_service() -> AgentService:
     return agent_service
 
 
-@router.get("", response_model=ApiResponse[List[AgentConfiguration]])
+@router.get("", response_model=ApiResponse[List[AgentConfiguration]], dependencies=[Depends(require_scope("agents"))])
 async def list_agents(
     ctx: TenantContext = Depends(get_tenant_context),
     service: AgentService = Depends(get_agent_service)
@@ -290,7 +291,7 @@ async def get_agent(
     return ApiResponse.ok(agent)
 
 
-@router.post("", response_model=ApiResponse[AgentConfiguration])
+@router.post("", response_model=ApiResponse[AgentConfiguration], dependencies=[Depends(require_permission("agents", "create"))])
 async def create_agent(
     payload: AgentConfiguration,
     request: Request,
@@ -313,7 +314,7 @@ async def create_agent(
     return ApiResponse.ok(created)
 
 
-@router.put("/{agent_id}", response_model=ApiResponse[AgentConfiguration])
+@router.put("/{agent_id}", response_model=ApiResponse[AgentConfiguration], dependencies=[Depends(require_permission("agents", "update"))])
 async def update_agent(
     agent_id: str,
     payload: AgentConfiguration,

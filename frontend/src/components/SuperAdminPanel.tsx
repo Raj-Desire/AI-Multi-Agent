@@ -98,17 +98,6 @@ export const SuperAdminPanel: React.FC = () => {
       fetchApi<VoiceProfile[]>("/superadmin/voice-profiles")
         .then((list) => setVoiceProfiles(Object.fromEntries((list || []).map((p) => [p.organization_id as string, p]))))
         .catch(() => setVoiceProfiles({}));
-      const [twilioRes, plivoRes] = await Promise.all([
-        fetchApi<{ configured?: boolean; current_balance?: number | null; currency?: string }>(
-          "/superadmin/twilio-account-usage"
-        ).catch(() => null),
-        fetchApi<{ configured?: boolean; balance?: number | null; currency?: string; message?: string }>(
-          "/superadmin/plivo-account-balance"
-        ).catch(() => null),
-      ]);
-      setTwilioBalance(twilioRes);
-      setPlivoBalance(plivoRes);
-
       fetchApi<PlatformCreditsResponse>("/superadmin/platform-credits?days=30")
         .then((res) => setPlatformCredits(res))
         .catch(() => setPlatformCredits(null));

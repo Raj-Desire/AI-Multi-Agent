@@ -401,7 +401,8 @@ class UserRepository:
         role: Optional[str] = None,
         organization_id: Optional[str] = None,
         org_name: Optional[str] = None,
-        is_active: Optional[bool] = None
+        is_active: Optional[bool] = None,
+        permissions: Optional[Dict[str, Any]] = None,
     ) -> Optional[Dict[str, Any]]:
         target_user = await UserRepository.get_by_id(user_id)
         if not target_user:
@@ -424,6 +425,8 @@ class UserRepository:
             _set("org_name", org_name)
         if is_active is not None:
             _set("is_active", is_active)
+        if permissions is not None:
+            _set("permissions", permissions)
             if is_active is False and target_user.get("is_active", True):
                 ops.append({"op": "incr", "path": "/token_version", "value": 1})  # revokes tokens already issued
                 updated["token_version"] = int(target_user.get("token_version", 0)) + 1

@@ -56,6 +56,8 @@ export function BusinessProfileView() {
 
   // Documents & RAG State
   const [documents, setDocuments] = useState<KnowledgeDocument[]>([]);
+  const [editingDocId, setEditingDocId] = useState<string | null>(null);
+  const [editingDocTitle, setEditingDocTitle] = useState<string>("");
   const [loadingDocs, setLoadingDocs] = useState(false);
   const [uploadingDoc, setUploadingDoc] = useState(false);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
@@ -395,9 +397,52 @@ export function BusinessProfileView() {
                   <div key={doc.id} className="py-3.5 flex items-center justify-between gap-4 group">
                     <div className="space-y-1 min-w-0">
                       <div className="flex items-center gap-2">
-                        <span className="text-xs font-bold text-[var(--color-heading)] truncate">
-                          {doc.title}
-                        </span>
+                        {editingDocId === doc.id ? (
+                          <form
+                            onSubmit={async (e) => {
+                              e.preventDefault();
+                              const trimmed = editingDocTitle.trim();
+                              if (!trimmed) return;
+                              try {
+                                const updated = await fetchApi<KnowledgeDocument>(`/knowledge/documents/${doc.id}`, {
+                                  method: "PATCH",
+                                  body: JSON.stringify({ title: trimmed }),
+                                });
+                                setDocuments((prev) => prev.map((d) => (d.id === doc.id ? updated : d)));
+                                setEditingDocId(null);
+                                toast.success("Document name updated");
+                              } catch (err: any) {
+                                toast.error("Failed to rename document: " + (err?.message || "Unknown error"));
+                              }
+                            }}
+                            className="flex items-center gap-1.5"
+                          >
+                            <input
+                              type="text"
+                              value={editingDocTitle}
+                              onChange={(e) => setEditingDocTitle(e.target.value)}
+                              autoFocus
+                              className="h-6 px-2 text-xs rounded border border-[var(--color-primary)] bg-[var(--color-surface)] text-[var(--color-heading)] focus:outline-none"
+                            />
+                            <button
+                              type="submit"
+                              className="px-2 py-0.5 text-[11px] font-medium rounded bg-[var(--color-primary)] text-white cursor-pointer"
+                            >
+                              Save
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingDocId(null)}
+                              className="px-2 py-0.5 text-[11px] font-medium rounded border border-[var(--color-border)] text-[var(--color-muted)] cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </form>
+                        ) : (
+                          <span className="text-xs font-bold text-[var(--color-heading)] truncate">
+                            {doc.title}
+                          </span>
+                        )}
                         <Badge variant="outline" className="text-[9px] py-0 px-1 font-mono uppercase">
                           {doc.file_type}
                         </Badge>
@@ -410,7 +455,7 @@ export function BusinessProfileView() {
                         <span>•</span>
                         <span>{Math.round(doc.file_size_bytes / 1024)} KB</span>
                         <span>•</span>
-                        <span>{new Date(doc.created_at).toLocaleDateString()}</span>
+                        <span>{new Date((doc as any).updated_at || doc.created_at).toLocaleDateString()}</span>
                         {doc.description && (
                           <>
                             <span>•</span>
@@ -422,6 +467,17 @@ export function BusinessProfileView() {
 
                     {canEdit && (
                       <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingDocId(doc.id);
+                            setEditingDocTitle(doc.title);
+                          }}
+                          className="px-2 py-1 text-[11px] font-medium text-[var(--color-muted)] hover:text-[var(--color-heading)] hover:bg-[var(--color-surface-muted)] rounded transition-colors cursor-pointer"
+                          title="Rename document"
+                        >
+                          Rename
+                        </button>
                         <button
                           type="button"
                           onClick={() => triggerReupload(doc.id)}

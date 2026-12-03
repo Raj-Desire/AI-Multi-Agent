@@ -1075,10 +1075,6 @@ class LeadIntelligenceService:
                 continue
 
             agent_id = c.agent_id or "default_agent"
-            # If agent was deleted or is not an active agent in this org, exclude from agent performance filter list
-            if active_agent_ids and agent_id != "default_agent" and agent_id not in active_agent_ids:
-                continue
-
             agent_name = active_agent_ids.get(agent_id) or c.agent_name or "AI Voice Assistant"
 
             if agent_id not in agents_map:
@@ -1101,7 +1097,7 @@ class LeadIntelligenceService:
                 qualification_threshold=qual_thresh,
                 warm_threshold=warm_thresh
             )
-            if outcome in ["Interested", "Highly Interested", "Warm Interested", "Qualified", "Converted", "Information Requested"]:
+            if outcome == "Interested":
                 entry["interested"] += 1
             if outcome == "Callback Requested":
                 entry["callbacks"] += 1
@@ -1111,21 +1107,40 @@ class LeadIntelligenceService:
                 entry["total_score"] += score
                 entry["scored_calls"] += 1
 
-        result: List[AgentLeadStat] = []
-        seen_names = set()
+        # Merge any duplicate agent_ids that share the same display name so no calls/leads are dropped
+        merged_by_name: Dict[str, Dict[str, Any]] = {}
         for aid, data in agents_map.items():
+            if data["total_calls"] <= 0:
+                continue
             norm_name = data["name"].strip().lower()
-            if data["total_calls"] > 0 and norm_name not in seen_names:
-                seen_names.add(norm_name)
-                avg_score = round(data["total_score"] / data["scored_calls"], 1) if data["scored_calls"] > 0 else 0.0
-                result.append(AgentLeadStat(
-                    agent_id=aid,
-                    agent_name=data["name"],
-                    total_calls=data["total_calls"],
-                    interested_leads=data["interested"],
-                    callback_leads=data["callbacks"],
-                    avg_lead_score=avg_score
-                ))
+            if norm_name not in merged_by_name:
+                merged_by_name[norm_name] = {
+                    "agent_id": aid,
+                    "name": data["name"],
+                    "total_calls": 0,
+                    "interested": 0,
+                    "callbacks": 0,
+                    "total_score": 0,
+                    "scored_calls": 0,
+                }
+            m = merged_by_name[norm_name]
+            m["total_calls"] += data["total_calls"]
+            m["interested"] += data["interested"]
+            m["callbacks"] += data["callbacks"]
+            m["total_score"] += data["total_score"]
+            m["scored_calls"] += data["scored_calls"]
+
+        result: List[AgentLeadStat] = []
+        for m in merged_by_name.values():
+            avg_score = round(m["total_score"] / m["scored_calls"], 1) if m["scored_calls"] > 0 else 0.0
+            result.append(AgentLeadStat(
+                agent_id=m["agent_id"],
+                agent_name=m["name"],
+                total_calls=m["total_calls"],
+                interested_leads=m["interested"],
+                callback_leads=m["callbacks"],
+                avg_lead_score=avg_score
+            ))
 
         result.sort(key=lambda x: x.interested_leads, reverse=True)
         return result
@@ -1191,7 +1206,7 @@ class LeadIntelligenceService:
                 qualification_threshold=rules.qualification_threshold,
                 warm_threshold=rules.warm_threshold,
             )
-            if outcome in ["Interested", "Highly Interested", "Warm Interested", "Qualified", "Converted", "Information Requested"]:
+            if outcome == "Interested":
                 entry["interested"] += 1
             if outcome == "Callback Requested":
                 entry["callbacks"] += 1

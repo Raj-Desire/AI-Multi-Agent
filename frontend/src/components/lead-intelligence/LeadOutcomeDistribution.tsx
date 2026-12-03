@@ -64,6 +64,73 @@ export function LeadOutcomeDistribution({
         </div>
       ) : (
         <div className="space-y-4">
+          {/* Interactive Donut Chart */}
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-6 py-2">
+            <div className="relative w-36 h-36 shrink-0">
+              <svg viewBox="0 0 120 120" className="w-full h-full -rotate-90">
+                {(() => {
+                  const radius = 46;
+                  const circumference = 2 * Math.PI * radius;
+                  let cumulativePercent = 0;
+                  return items.map((item, idx) => {
+                    const pct = Math.max(0, Math.min(100, item.percentage || 0));
+                    const dashLength = (pct / 100) * circumference;
+                    const dashOffset = -((cumulativePercent / 100) * circumference);
+                    cumulativePercent += pct;
+                    const isSelected = selectedOutcomeFilter === item.outcome;
+                    return (
+                      <circle
+                        key={idx}
+                        cx="60"
+                        cy="60"
+                        r={radius}
+                        fill="transparent"
+                        stroke={item.color_hint}
+                        strokeWidth={isSelected ? 16 : 13}
+                        strokeDasharray={`${dashLength} ${circumference}`}
+                        strokeDashoffset={dashOffset}
+                        className="cursor-pointer transition-all duration-200 hover:opacity-85"
+                        onClick={() => onSelectOutcomeFilter(item.outcome)}
+                      >
+                        <title>{`${item.outcome}: ${item.count} (${item.percentage}%)`}</title>
+                      </circle>
+                    );
+                  });
+                })()}
+              </svg>
+              <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                <span className="text-xl font-bold text-[var(--color-heading)] font-mono leading-none">
+                  {totalCalls.toLocaleString()}
+                </span>
+                <span className="text-[10px] text-[var(--color-muted)] mt-1 uppercase tracking-wider">
+                  Leads
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-1.5 w-full max-w-[220px]">
+              {items.map((item, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => onSelectOutcomeFilter(item.outcome)}
+                  className="flex items-center justify-between text-xs px-2 py-1 rounded hover:bg-[var(--color-background)] transition-colors cursor-pointer"
+                >
+                  <span className="flex items-center gap-2 truncate text-[var(--color-heading)]">
+                    <span
+                      className="w-2.5 h-2.5 rounded-full shrink-0"
+                      style={{ backgroundColor: item.color_hint }}
+                    />
+                    <span className="truncate">{item.outcome}</span>
+                  </span>
+                  <span className="font-mono text-[var(--color-muted)] shrink-0 ml-2">
+                    {item.percentage}%
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+
           {/* Segmented Proportion Progress Bar */}
           <div className="w-full h-3 rounded-full bg-[var(--color-border)]/40 flex overflow-hidden p-0.5 gap-0.5 shadow-inner">
             {items.map((item, idx) => (

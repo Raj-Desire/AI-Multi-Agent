@@ -1,5 +1,46 @@
 export type UserRole = 'superadmin' | 'admin' | 'user';
 
+export type ViewScope = "none" | "own" | "all";
+
+export interface UserPermissions {
+  lead_intelligence?: {
+    view_scope?: ViewScope;
+    export?: boolean;
+  };
+  agents?: {
+    view_scope?: ViewScope;
+    create?: boolean;
+    update?: boolean;
+    delete?: boolean;
+  };
+  knowledge?: {
+    view?: boolean;
+    add?: boolean;
+    update?: boolean;
+    delete?: boolean;
+  };
+  contacts?: {
+    view_scope?: ViewScope;
+    create?: boolean;
+    update?: boolean;
+    delete?: boolean;
+    import_export?: boolean;
+  };
+  campaigns?: {
+    view_scope?: ViewScope;
+    create?: boolean;
+    update?: boolean;
+    delete?: boolean;
+  };
+  calls?: {
+    view_scope?: ViewScope;
+    outbound?: boolean;
+  };
+  team?: {
+    view_users?: boolean;
+  };
+}
+
 export interface AuthUser {
   id: string;
   username: string;
@@ -7,6 +48,7 @@ export interface AuthUser {
   role: UserRole;
   organization_id?: string;
   org_name?: string;
+  permissions?: UserPermissions;
 }
 
 export interface UserSummary {
@@ -18,6 +60,7 @@ export interface UserSummary {
   org_name?: string;
   is_active: boolean;
   created_at: string;
+  permissions?: UserPermissions;
 }
 
 export interface OrganizationSummary {

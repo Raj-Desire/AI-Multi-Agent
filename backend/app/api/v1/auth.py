@@ -6,6 +6,7 @@ from typing import Dict, Any, Optional
 from app.repositories.user_repository import UserRepository
 from app.core.security import verify_password_constant_time, is_legacy_hash, create_access_token
 from app.core.dependencies import get_current_user
+from app.core.permissions import resolve_user_permissions
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth", tags=["Authentication"])
@@ -21,6 +22,7 @@ class UserResponse(BaseModel):
     role: str
     organization_id: Optional[str] = None
     org_name: Optional[str] = None
+    permissions: Dict[str, Any] = {}
 
 class TokenResponse(BaseModel):
     access_token: str
@@ -91,7 +93,8 @@ async def login(req: LoginRequest, request: Request):
             email=user["email"],
             role=user.get("role", "user"),
             organization_id=user.get("organization_id", user["id"]),
-            org_name=user.get("org_name")
+            org_name=user.get("org_name"),
+            permissions=resolve_user_permissions(user),
         )
     )
 
@@ -112,6 +115,7 @@ async def get_me(current_user: Dict[str, Any] = Depends(get_current_user)):
         email=current_user["email"],
         role=current_user.get("role", "user"),
         organization_id=current_user.get("organization_id", current_user["id"]),
-        org_name=current_user.get("org_name")
+        org_name=current_user.get("org_name"),
+        permissions=resolve_user_permissions(current_user),
     )
 

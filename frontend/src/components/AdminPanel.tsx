@@ -28,6 +28,7 @@ import { isPasswordValid } from "../utils/password";
 import { PageHeader } from "./ui/PageHeader";
 import { StatusIndicator } from "./ui/StatusIndicator";
 import { DataTable, Column } from "./ui/DataTable";
+import { AdminPermissionModal } from "./AdminPermissionModal";
 
 export const AdminPanel: React.FC = () => {
   const { user: currentUser, isSuperAdmin } = useAuth();
@@ -59,6 +60,7 @@ export const AdminPanel: React.FC = () => {
 
   // Password reset modal states
   const [selectedUser, setSelectedUser] = useState<UserSummary | null>(null);
+  const [permissionUser, setPermissionUser] = useState<UserSummary | null>(null);
   const [newPassword, setNewPassword] = useState("");
   const [isResetting, setIsResetting] = useState(false);
 
@@ -343,6 +345,17 @@ export const AdminPanel: React.FC = () => {
 
         return (
           <div className="flex items-center justify-end gap-1">
+            {!isSelf && !isProtectedAdmin && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setPermissionUser(u)}
+                className="h-7 px-2 text-xs text-indigo-600 dark:text-indigo-400 hover:bg-indigo-500/10"
+                title="Manage Permissions"
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+              </Button>
+            )}
             <Button
               variant="ghost"
               size="sm"
@@ -1001,6 +1014,16 @@ export const AdminPanel: React.FC = () => {
           </p>
         </div>
       </Modal>
+      {permissionUser && (
+        <AdminPermissionModal
+          user={permissionUser}
+          onClose={() => setPermissionUser(null)}
+          onSaved={(updated) => {
+            setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
+            setPermissionUser(null);
+          }}
+        />
+      )}
     </div>
   );
 };

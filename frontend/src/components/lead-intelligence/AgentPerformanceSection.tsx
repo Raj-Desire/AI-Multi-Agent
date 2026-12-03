@@ -57,7 +57,7 @@ export function AgentPerformanceSection({
         )}
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-2 xl:grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-2 xl:grid-cols-3 gap-3 max-h-[360px] overflow-y-auto pr-1">
         {agents.map((agent) => {
           const isSelected = selectedAgentId === agent.agent_id;
 

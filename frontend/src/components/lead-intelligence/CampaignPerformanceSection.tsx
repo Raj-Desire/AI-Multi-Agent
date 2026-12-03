@@ -19,8 +19,11 @@ export function CampaignPerformanceSection({
 }: CampaignPerformanceSectionProps) {
   const [sortField, setSortField] = useState<SortField>("total_leads");
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
+  const [page, setPage] = useState<number>(1);
+  const PAGE_SIZE = 10;
 
   const handleSort = (field: SortField) => {
+    setPage(1);
     if (sortField === field) {
       setSortOrder(sortOrder === "desc" ? "asc" : "desc");
     } else {
@@ -41,6 +44,10 @@ export function CampaignPerformanceSection({
 
     return sortOrder === "asc" ? (valA as number) - (valB as number) : (valB as number) - (valA as number);
   });
+
+  const totalPages = Math.max(1, Math.ceil(sortedCampaigns.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const paginatedCampaigns = sortedCampaigns.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
   return (
     <div className="p-4 sm:p-5 rounded-[var(--radius-main,0.5rem)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-2xs space-y-3">
@@ -149,7 +156,7 @@ export function CampaignPerformanceSection({
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--color-border)]/60">
-              {sortedCampaigns.map((cmp) => {
+              {paginatedCampaigns.map((cmp) => {
                 const isSelected = selectedCampaignId === cmp.campaign_id;
                 return (
                   <tr
@@ -210,6 +217,34 @@ export function CampaignPerformanceSection({
               })}
             </tbody>
           </table>
+          {totalPages > 1 && (
+            <div className="flex items-center justify-between pt-3 border-t border-[var(--color-border)] text-xs text-[var(--color-muted)]">
+              <span>
+                Showing {(safePage - 1) * PAGE_SIZE + 1}–{Math.min(safePage * PAGE_SIZE, sortedCampaigns.length)} of {sortedCampaigns.length} campaigns
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={safePage <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  className="px-2.5 py-1 rounded border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-heading)] disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed hover:bg-[var(--color-background)]"
+                >
+                  Previous
+                </button>
+                <span className="font-mono">
+                  Page {safePage} of {totalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={safePage >= totalPages}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  className="px-2.5 py-1 rounded border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-heading)] disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed hover:bg-[var(--color-background)]"
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

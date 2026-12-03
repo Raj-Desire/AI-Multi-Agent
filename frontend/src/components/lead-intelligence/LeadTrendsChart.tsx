@@ -16,8 +16,34 @@ export function LeadTrendsChart({
   onMetricChange,
 }: LeadTrendsChartProps) {
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
+  const [monthFilter, setMonthFilter] = useState<string>("all");
+  const [rangeStart, setRangeStart] = useState<string>("");
+  const [rangeEnd, setRangeEnd] = useState<string>("");
 
-  const points: LeadTrendPoint[] = trends?.points || [];
+  const rawPoints: LeadTrendPoint[] = trends?.points || [];
+
+  const availableMonths = useMemo(() => {
+    const set = new Set<string>();
+    for (const p of rawPoints) {
+      if (p.date && p.date.length >= 7) set.add(p.date.slice(0, 7));
+    }
+    return Array.from(set).sort();
+  }, [rawPoints]);
+
+  const points: LeadTrendPoint[] = useMemo(() => {
+    if (monthFilter === "range") {
+      return rawPoints.filter((p) => {
+        const ym = (p.date || "").slice(0, 7);
+        if (rangeStart && ym < rangeStart) return false;
+        if (rangeEnd && ym > rangeEnd) return false;
+        return true;
+      });
+    }
+    if (monthFilter !== "all") {
+      return rawPoints.filter((p) => (p.date || "").startsWith(monthFilter));
+    }
+    return rawPoints;
+  }, [rawPoints, monthFilter, rangeStart, rangeEnd]);
 
   const metricTabs = [
     { id: "all", label: "All Leads", icon: Sparkles, color: "#6366F1" },
@@ -105,8 +131,57 @@ export function LeadTrendsChart({
           </p>
         </div>
 
-        {/* Metric Selector Pills */}
-        <div className="flex items-center gap-1 overflow-x-auto pb-1 sm:pb-0 scrollbar-thin">
+        {/* Month / Range Filter + Metric Selector Pills */}
+        <div className="flex flex-wrap items-center gap-2">
+          {availableMonths.length > 0 && (
+            <div className="flex items-center gap-1.5">
+              <select
+                value={monthFilter}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setMonthFilter(val);
+                  if (val === "range" && !rangeStart && availableMonths.length > 0) {
+                    setRangeStart(availableMonths[0]);
+                    setRangeEnd(availableMonths[availableMonths.length - 1]);
+                  }
+                }}
+                className="h-7 px-2 text-xs rounded-full border border-[var(--color-border)] bg-[var(--color-background)] text-[var(--color-heading)] focus:outline-none"
+                title="Filter by month or month range"
+              >
+                <option value="all">All Months</option>
+                {availableMonths.map((ym) => (
+                  <option key={ym} value={ym}>
+                    {new Date(`${ym}-01T00:00:00`).toLocaleDateString("en-US", { month: "short", year: "numeric" })}
+                  </option>
+                ))}
+                <option value="range">Month Range…</option>
+              </select>
+              {monthFilter === "range" && (
+                <div className="flex items-center gap-1 text-xs">
+                  <select
+                    value={rangeStart}
+                    onChange={(e) => setRangeStart(e.target.value)}
+                    className="h-7 px-1.5 text-xs rounded border border-[var(--color-border)] bg-[var(--color-background)] text-[var(--color-heading)]"
+                  >
+                    {availableMonths.map((ym) => (
+                      <option key={ym} value={ym}>{ym}</option>
+                    ))}
+                  </select>
+                  <span className="text-[var(--color-muted)]">–</span>
+                  <select
+                    value={rangeEnd}
+                    onChange={(e) => setRangeEnd(e.target.value)}
+                    className="h-7 px-1.5 text-xs rounded border border-[var(--color-border)] bg-[var(--color-background)] text-[var(--color-heading)]"
+                  >
+                    {availableMonths.map((ym) => (
+                      <option key={ym} value={ym}>{ym}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+          )}
+          <div className="flex items-center gap-1 overflow-x-auto pb-1 sm:pb-0 scrollbar-thin">
           {metricTabs.map((tab) => {
             const isSelected = activeMetric === tab.id;
             return (
@@ -123,6 +198,7 @@ export function LeadTrendsChart({
               </button>
             );
           })}
+        </div>
         </div>
       </div>
 
@@ -182,14 +258,25 @@ export function LeadTrendsChart({
 
             {/* Main Trend Line */}
             {linePath && (
-              <path
-                d={linePath}
-                fill="none"
-                stroke={currentTab.color}
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
+              <>
+                <style>{`
+                  @keyframes drawTrendLine {
+                    from { stroke-dashoffset: 3000; }
+                    to { stroke-dashoffset: 0; }
+                  }
+                `}</style>
+                <path
+                  key={`line-${activeMetric}-${monthFilter}-${rangeStart}-${rangeEnd}`}
+                  d={linePath}
+                  fill="none"
+                  stroke={currentTab.color}
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeDasharray="3000"
+                  style={{ animation: "drawTrendLine 0.85s ease-out forwards" }}
+                />
+              </>
             )}
 
             {/* Data Points and Interaction Circles */}
@@ -233,14 +320,17 @@ export function LeadTrendsChart({
           </svg>
 
           {/* Floating Hover Tooltip */}
-          {hoveredIndex !== null && coords[hoveredIndex] && (
-            <div
-              className="absolute z-20 pointer-events-none p-2 rounded-[var(--radius-main,0.375rem)] bg-[var(--color-heading)] text-[var(--color-background)] shadow-xl text-xs space-y-1 transform -translate-x-1/2 -translate-y-full transition-all"
-              style={{
-                left: `${(coords[hoveredIndex].x / width) * 100}%`,
-                top: `${(coords[hoveredIndex].y / height) * 100 - 4}%`,
-              }}
-            >
+          {hoveredIndex !== null && coords[hoveredIndex] && (() => {
+            const yRatio = coords[hoveredIndex].y / height;
+            const showBelow = yRatio < 0.35;
+            return (
+              <div
+                className={`absolute z-20 pointer-events-none p-2 rounded-[var(--radius-main,0.375rem)] bg-[var(--color-heading)] text-[var(--color-background)] shadow-xl text-xs space-y-1 transform -translate-x-1/2 ${showBelow ? "translate-y-3" : "-translate-y-full"} transition-all`}
+                style={{
+                  left: `${(coords[hoveredIndex].x / width) * 100}%`,
+                  top: `${yRatio * 100 + (showBelow ? 2 : -4)}%`,
+                }}
+              >
               <div className="font-bold text-[11px] border-b border-[var(--color-background)]/20 pb-0.5">
                 {coords[hoveredIndex].label}
               </div>
@@ -257,7 +347,8 @@ export function LeadTrendsChart({
                 </div>
               )}
             </div>
-          )}
+            );
+          })()}
         </div>
       )}
     </div>

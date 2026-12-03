@@ -10,7 +10,7 @@ CONSOLE_HANDLER_NAME = "app_console_warnings"
 # Chatty libraries (request headers, connection details): only their warnings reach the log.
 QUIET_LOGGERS = (
     "azure", "azure.core.pipeline.policies.http_logging_policy", "httpx", "httpcore", "openai",
-    "websockets", "websockets.client",
+    "twilio", "twilio.http_client", "websockets", "websockets.client",
 )
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 _FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
