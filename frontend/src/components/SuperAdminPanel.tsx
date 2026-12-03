@@ -1,3 +1,4 @@
+
 import React, { useState, useEffect } from "react";
 import { UserSummary, OrganizationSummary, PlatformOverviewMetrics, PlatformCreditsResponse, VoiceProfile } from "../types";
 import { fetchApi } from "../api-client";
@@ -64,6 +65,8 @@ export const SuperAdminPanel: React.FC = () => {
   // Voice credential health for every organization, from a single list request
   const [voiceProfiles, setVoiceProfiles] = useState<Record<string, VoiceProfile>>({});
   const [platformCredits, setPlatformCredits] = useState<PlatformCreditsResponse | null>(null);
+  const [twilioBalance, setTwilioBalance] = useState<{ configured?: boolean; current_balance?: number | null; currency?: string } | null>(null);
+  const [plivoBalance, setPlivoBalance] = useState<{ configured?: boolean; balance?: number | null; currency?: string; message?: string } | null>(null);
   const [voiceOrg, setVoiceOrg] = useState<{ id: string; name: string } | null>(null);
 
   // Create Admin modal
@@ -95,6 +98,17 @@ export const SuperAdminPanel: React.FC = () => {
       fetchApi<VoiceProfile[]>("/superadmin/voice-profiles")
         .then((list) => setVoiceProfiles(Object.fromEntries((list || []).map((p) => [p.organization_id as string, p]))))
         .catch(() => setVoiceProfiles({}));
+      const [twilioRes, plivoRes] = await Promise.all([
+        fetchApi<{ configured?: boolean; current_balance?: number | null; currency?: string }>(
+          "/superadmin/twilio-account-usage"
+        ).catch(() => null),
+        fetchApi<{ configured?: boolean; balance?: number | null; currency?: string; message?: string }>(
+          "/superadmin/plivo-account-balance"
+        ).catch(() => null),
+      ]);
+      setTwilioBalance(twilioRes);
+      setPlivoBalance(plivoRes);
+
       fetchApi<PlatformCreditsResponse>("/superadmin/platform-credits?days=30")
         .then((res) => setPlatformCredits(res))
         .catch(() => setPlatformCredits(null));
@@ -491,7 +505,7 @@ export const SuperAdminPanel: React.FC = () => {
                 : "Not Configured"}
             </div>
             <div className="text-[11px] text-[var(--color-muted)] mt-0.5 truncate" title={platformCredits.sonic_credits?.message || ""}>
-              {platformCredits.sonic_credits?.message || "Character / TTS credits"}
+              {platformCredits.sonic_credits?.message || "Character / TTS credits"} · ~$0.075 / 1k chars
             </div>
           </div>
 
@@ -505,7 +519,7 @@ export const SuperAdminPanel: React.FC = () => {
                 : "Not Configured"}
             </div>
             <div className="text-[11px] text-[var(--color-muted)] mt-0.5 truncate" title={platformCredits.sonic_credits?.message || ""}>
-              {platformCredits.sonic_credits?.message || "Voice agent dollar balance"}
+              {platformCredits.sonic_credits?.message || "Voice agent dollar balance"} · ~$0.03/min
             </div>
           </div>
 
@@ -525,6 +539,34 @@ export const SuperAdminPanel: React.FC = () => {
                 </>
               );
             })()}
+          </div>
+
+          <div className="p-3.5 rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xs">
+            <span className="text-xs text-[var(--color-muted)] font-medium">Twilio Available Balance</span>
+            <div className="text-xl font-semibold text-emerald-600 dark:text-emerald-400 mt-1 font-mono">
+              {twilioBalance?.current_balance !== null && twilioBalance?.current_balance !== undefined
+                ? `$${twilioBalance.current_balance.toFixed(2)}`
+                : twilioBalance?.configured
+                ? "Active"
+                : "--"}
+            </div>
+            <div className="text-[11px] text-[var(--color-muted)] mt-0.5 truncate">
+              {twilioBalance?.currency || "USD"} · ~$0.014/min (US outbound)
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xs">
+            <span className="text-xs text-[var(--color-muted)] font-medium">Plivo Available Balance</span>
+            <div className="text-xl font-semibold text-emerald-600 dark:text-emerald-400 mt-1 font-mono">
+              {plivoBalance?.balance !== null && plivoBalance?.balance !== undefined
+                ? `$${plivoBalance.balance.toFixed(2)}`
+                : plivoBalance?.configured
+                ? "Active"
+                : "--"}
+            </div>
+            <div className="text-[11px] text-[var(--color-muted)] mt-0.5 truncate" title={plivoBalance?.message || ""}>
+              {plivoBalance?.configured ? `${plivoBalance?.currency || "USD"} · ~$0.0085/min (domestic)` : (plivoBalance?.message || "Not configured")}
+            </div>
           </div>
         </div>
       )}

@@ -33,6 +33,8 @@ class LlmSlot(BaseModel):
 
 
 VoiceAccess = Literal["both", "aura", "cartesia"]
+CreditPriority = Literal["credits_first", "voice_agent_first"]
+CARTESIA_CREDIT_SWITCH_THRESHOLD = 500
 
 
 class VoiceCredentials(BaseModel):
@@ -47,6 +49,7 @@ class VoiceCredentials(BaseModel):
     # Voice plan of the organization: "managed" = Standard, "custom" = Economy. Single source of truth.
     voice_engine: Literal["managed", "custom"] = "managed"
     custom_pipeline_enabled: bool = False  # legacy input only: read when voice_engine is absent, then kept in sync
+    credit_priority: CreditPriority = "credits_first"
     updated_by: Optional[str] = None
     updated_at: Optional[datetime] = None
 
@@ -81,6 +84,8 @@ class ResolvedVoiceProfile(BaseModel):
     billed_to: Literal["org_own_key", "platform"]
     custom_pipeline_allowed: bool = False
     voice_engine: Literal["managed", "custom"] = "managed"
+    credit_priority: CreditPriority = "credits_first"
+    tts_credits_remaining: Optional[int] = None
     # The organization's own language model settings, decrypted in memory only. Never log or return them.
     llm_endpoint: Optional[str] = None
     llm_api_key: Optional[str] = Field(None, repr=False)

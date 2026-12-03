@@ -42,6 +42,7 @@ class CreateOrganizationPayload(BaseModel):
     tts_engine: Literal["aura", "cartesia"] = "aura"
     voice_access: Optional[Literal["both", "aura", "cartesia"]] = None
     voice_engine: Literal["managed", "custom"] = "managed"
+    credit_priority: Literal["credits_first", "voice_agent_first"] = "credits_first"
     engine_key: Optional[str] = Field(None, repr=False)
     tts_key: Optional[str] = Field(None, repr=False)
     import_platform_keys: bool = False
@@ -266,6 +267,7 @@ async def create_organization_and_admin(
             voice_access=effective_access,
             voice_engine=payload.voice_engine,
             credential_mode="own",
+            credit_priority=payload.credit_priority,
         )
         if payload.import_platform_keys:
             await voice_service.import_platform(org_id, actor_id=actor_id)
@@ -752,6 +754,56 @@ async def get_direct_twilio_usage(
     if res.configured and not res.org_name:
         res.org_name = target_org_name
     return res
+
+
+@router.get("/plivo-account-balance")
+async def get_plivo_account_balance(
+    _: Dict[str, Any] = Depends(require_superadmin),
+) -> Dict[str, Any]:
+    """Fetch live remaining cash credits from Plivo using PLIVO_AUTH_ID and PLIVO_AUTH_TOKEN."""
+    import os
+    import httpx
+
+    auth_id = (os.getenv("PLIVO_AUTH_ID") or "").strip()
+    auth_token = (os.getenv("PLIVO_AUTH_TOKEN") or "").strip()
+    if not auth_id or not auth_token:
+        return {
+            "configured": False,
+            "balance": None,
+            "currency": "USD",
+            "message": "Set PLIVO_AUTH_ID and PLIVO_AUTH_TOKEN in backend .env to view live Plivo balance.",
+        }
+    try:
+        async with httpx.AsyncClient(timeout=6.0) as client:
+            resp = await client.get(
+                f"https://api.plivo.com/v1/Account/{auth_id}/",
+                auth=(auth_id, auth_token),
+            )
+        if resp.status_code == 200:
+            payload = resp.json()
+            raw_credits = payload.get("cash_credits")
+            balance = float(raw_credits) if raw_credits is not None else None
+            return {
+                "configured": True,
+                "balance": round(balance, 2) if balance is not None else None,
+                "currency": "USD",
+                "account_name": payload.get("name"),
+                "account_type": payload.get("account_type"),
+            }
+        return {
+            "configured": False,
+            "balance": None,
+            "currency": "USD",
+            "message": f"Plivo API returned status {resp.status_code}.",
+        }
+    except Exception as exc:
+        logger.warning("Failed to fetch Plivo balance: %s", exc)
+        return {
+            "configured": False,
+            "balance": None,
+            "currency": "USD",
+            "message": "Unable to reach Plivo API.",
+        }
 
 
 @router.get("/twilio-configured-organizations")

@@ -43,6 +43,12 @@ import { DataTable, Column } from "./ui/DataTable";
 
 export const SuperAdminTwilioUsageTab: React.FC = () => {
   const [data, setData] = useState<TwilioDirectAccountUsageResponse | null>(null);
+  const [plivoBalance, setPlivoBalance] = useState<{
+    configured: boolean;
+    balance: number | null;
+    currency?: string;
+    message?: string;
+  } | null>(null);
   const [orgs, setOrgs] = useState<TwilioConfiguredOrg[]>([]);
   const [selectedOrgId, setSelectedOrgId] = useState<string>("");
   const [timeRange, setTimeRange] = useState<string>("this_month");
@@ -123,8 +129,14 @@ export const SuperAdminTwilioUsageTab: React.FC = () => {
       const url = selectedOrgId
         ? `/superadmin/twilio-account-usage?organization_id=${encodeURIComponent(selectedOrgId)}&time_range=${timeRange}`
         : `/superadmin/twilio-account-usage?time_range=${timeRange}`;
-      const res = await fetchApi<TwilioDirectAccountUsageResponse>(url);
+      const [res, plivoRes] = await Promise.all([
+        fetchApi<TwilioDirectAccountUsageResponse>(url),
+        fetchApi<{ configured: boolean; balance: number | null; currency?: string; message?: string }>(
+          "/superadmin/plivo-account-balance"
+        ).catch(() => null),
+      ]);
       setData(res);
+      if (plivoRes) setPlivoBalance(plivoRes);
       if (res.error) {
         setError(res.error);
       }
@@ -339,6 +351,41 @@ export const SuperAdminTwilioUsageTab: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      {/* Top Provider Balance Summary: Twilio & Plivo */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="p-4 rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xs flex items-center justify-between">
+          <div>
+            <span className="text-xs font-medium text-[var(--color-muted)] block">
+              Twilio Available Balance
+            </span>
+            <span className="text-xl font-bold font-mono text-[var(--color-heading)] mt-0.5 block">
+              {data?.current_balance !== null && data?.current_balance !== undefined
+                ? `$${data.current_balance.toFixed(2)} ${data?.currency || "USD"}`
+                : "--"}
+            </span>
+          </div>
+          <div className="w-8 h-8 rounded bg-emerald-500/10 text-emerald-500 flex items-center justify-center">
+            <CreditCard className="w-4 h-4" />
+          </div>
+        </div>
+
+        <div className="p-4 rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xs flex items-center justify-between">
+          <div>
+            <span className="text-xs font-medium text-[var(--color-muted)] block">
+              Plivo Available Balance
+            </span>
+            <span className="text-xl font-bold font-mono text-[var(--color-heading)] mt-0.5 block">
+              {plivoBalance?.balance !== null && plivoBalance?.balance !== undefined
+                ? `$${plivoBalance.balance.toFixed(2)} ${plivoBalance?.currency || "USD"}`
+                : "--"}
+            </span>
+          </div>
+          <div className="w-8 h-8 rounded bg-emerald-500/10 text-emerald-500 flex items-center justify-center">
+            <CreditCard className="w-4 h-4" />
+          </div>
+        </div>
+      </div>
+
       {/* Top Filter and Controls Bar */}
       <div className="p-4 rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xs">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -614,6 +661,36 @@ export const SuperAdminTwilioUsageTab: React.FC = () => {
           <div className="mt-2 text-[11px] text-emerald-500 flex items-center gap-1 font-medium">
             <CheckCircle2 className="w-3 h-3" />
             <span>Active live balance available</span>
+          </div>
+        </div>
+
+        {/* Card 1b: Plivo Remaining Balance */}
+        <div className="p-4 rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xs relative overflow-hidden">
+          <div className="flex items-center justify-between text-[var(--color-muted)] text-xs font-medium">
+            <span>Plivo Remaining Balance</span>
+            <div className="w-6 h-6 rounded bg-emerald-500/10 text-emerald-500 flex items-center justify-center">
+              <CreditCard className="w-3.5 h-3.5" />
+            </div>
+          </div>
+          <div className="mt-2 flex items-baseline gap-2">
+            <span className="text-2xl font-bold font-mono text-[var(--color-heading)]">
+              {plivoBalance?.balance !== null && plivoBalance?.balance !== undefined
+                ? `$${plivoBalance.balance.toFixed(2)}`
+                : "--"}
+            </span>
+            <span className="text-[10px] font-mono text-[var(--color-muted)] uppercase">
+              {plivoBalance?.currency || "USD"}
+            </span>
+          </div>
+          <div className="mt-2 text-[11px] text-[var(--color-muted)] flex items-center gap-1 font-medium">
+            {plivoBalance?.configured ? (
+              <span className="text-emerald-500 flex items-center gap-1">
+                <CheckCircle2 className="w-3 h-3" />
+                Active live balance available
+              </span>
+            ) : (
+              <span>{plivoBalance?.message || "Configure PLIVO_AUTH_ID & PLIVO_AUTH_TOKEN"}</span>
+            )}
           </div>
         </div>
 

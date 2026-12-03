@@ -52,11 +52,13 @@ import {
   Plus,
 } from "lucide-react";
 import { TimezoneLiveClock } from "./TimezoneLiveClock";
+import { isDialableCustomAgent } from "../../utils/agentFilters";
 
 interface CampaignCreateWizardViewProps {
   onCancel: () => void;
   onCampaignCreated: (campaign: Campaign) => void;
   onDirtyChange?: (isDirty: boolean, handleSaveDraft: () => Promise<void>, handleDiscard: () => void) => void;
+  onNavigateAgents?: () => void;
 }
 
 const WEEKDAYS = [
@@ -245,6 +247,7 @@ export function CampaignCreateWizardView({
   onCancel,
   onCampaignCreated,
   onDirtyChange,
+  onNavigateAgents,
 }: CampaignCreateWizardViewProps) {
   const [step, setStep] = useState<number>(1);
   const [isLoading, setIsLoading] = useState<boolean>(false);
@@ -434,13 +437,12 @@ export function CampaignCreateWizardView({
   const loadResources = async () => {
     setIsLoading(true);
     try {
-      // 1. Fetch Agents
-      const agentsRes = await fetchApi<any[]>("/agents");
-      if (Array.isArray(agentsRes)) {
-        setAgents(agentsRes);
-        if (agentsRes.length > 0) {
-          setSelectedAgentId(agentsRes[0].agent_id || agentsRes[0].id || "agt_receptionist_default");
-        }
+      // 1. Fetch Agents (only active, non-draft, user/admin-created custom agents)
+      const agentsRes = await fetchApi<{ my_agents?: any[] }>("/agents/available").catch(() => ({ my_agents: [] }));
+      const customAgents = (agentsRes?.my_agents || []).filter(isDialableCustomAgent);
+      setAgents(customAgents);
+      if (customAgents.length > 0) {
+        setSelectedAgentId(customAgents[0].agent_id || customAgents[0].id || "");
       }
 
       // 2. Fetch Twilio Config
@@ -1085,6 +1087,27 @@ export function CampaignCreateWizardView({
                   </span>
                 </div>
 
+                {agents.length === 0 ? (
+                  <div className="p-6 rounded-xl border border-dashed border-[var(--color-border)] bg-[var(--color-surface-muted)] flex flex-col items-center justify-center text-center gap-3">
+                    <p className="text-xs text-[var(--color-muted)]">
+                      No active custom agents found. Create an agent first to launch a campaign.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (onNavigateAgents) {
+                          onNavigateAgents();
+                        } else {
+                          window.location.href = "/agents";
+                        }
+                      }}
+                      className="px-4 py-2 text-xs font-semibold rounded-lg bg-[var(--color-primary)] text-white hover:opacity-90 transition-opacity inline-flex items-center gap-1.5"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Create New Agent
+                    </button>
+                  </div>
+                ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                   {agents.map((agent) => {
                     const agentId = agent.agent_id || agent.id;
@@ -1130,6 +1153,7 @@ export function CampaignCreateWizardView({
                     );
                   })}
                 </div>
+                )}
               </div>
             )}
 

@@ -107,8 +107,12 @@ def _rate(env_name: str, default: float) -> float:
 
 
 def engine_cost_per_minute(engine: Optional[str]) -> Dict[str, float]:
-    """USD per minute for a voice engine ("custom" or "managed"); anything else uses the managed rates."""
-    if engine == "custom":
+    """USD per minute for a voice engine ("custom", "cartesia_voice_agent", or "managed"); anything else uses the managed rates."""
+    if engine == "cartesia_voice_agent":
+        stt = 0.0
+        agent = _rate("COST_CARTESIA_AGENT_PER_MIN", 0.0)
+        llm = 0.0
+    elif engine == "custom":
         stt = _rate("COST_CUSTOM_STT_PER_MIN", CUSTOM_STT_PER_MINUTE)
         agent = 0.0
         llm = _rate("COST_CUSTOM_LLM_PER_MIN", CUSTOM_LLM_PER_MINUTE)

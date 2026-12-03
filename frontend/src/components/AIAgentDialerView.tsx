@@ -32,6 +32,7 @@ import { Badge } from "./ui/Badge";
 import { VoiceEngineBadge } from "./ui/VoiceEngineBadge";
 import { Alert } from "./ui/Alert";
 import { StatusIndicator } from "./ui/StatusIndicator";
+import { isDialableCustomAgent } from "../utils/agentFilters";
 import { DataTable, Column } from "./ui/DataTable";
 import { Drawer } from "./ui/Drawer";
 import { TranscriptChat } from "./ui/TranscriptChat";
@@ -162,18 +163,17 @@ export function AIAgentDialerView({
         fetchApi<CallRecord[]>("/calls?type=ai", LIVE).catch(() => []),
       ]);
 
+      const customAgents = (agentsRes.my_agents || []).filter(isDialableCustomAgent);
       setConfig(twCfg);
-      setAvailableAgents(agentsRes);
+      setAvailableAgents({ my_agents: customAgents, default_agents: [] });
       setCalls(callList);
 
       // Select default agent if none is currently selected
       if (!selectedAgentId) {
-        if (twCfg?.default_agent_id) {
+        if (twCfg?.default_agent_id && customAgents.some((a) => a.agent_id === twCfg.default_agent_id)) {
           setSelectedAgentId(twCfg.default_agent_id);
-        } else if (agentsRes.my_agents && agentsRes.my_agents.length > 0) {
-          setSelectedAgentId(agentsRes.my_agents[0].agent_id);
-        } else if (agentsRes.default_agents && agentsRes.default_agents.length > 0) {
-          setSelectedAgentId(agentsRes.default_agents[0].agent_id);
+        } else if (customAgents.length > 0) {
+          setSelectedAgentId(customAgents[0].agent_id);
         }
       }
 
@@ -672,33 +672,33 @@ export function AIAgentDialerView({
                   {allAgentsList.length} agents available
                 </span>
               </label>
-              <select
-                value={selectedAgentId}
-                onChange={(e) => setSelectedAgentId(e.target.value)}
-                disabled={calling}
-                className="w-full h-10 text-xs px-3 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-[var(--radius-main,0.375rem)] text-[var(--color-heading)] focus:outline-none focus:border-[var(--color-primary)] font-medium"
-              >
-                {availableAgents.my_agents && availableAgents.my_agents.length > 0 && (
-                  <optgroup label="My Organization Agents">
-                    {availableAgents.my_agents.map((a) => (
-                      <option key={`my_agent_${a.agent_id}`} value={a.agent_id}>
-                        {a.name}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-                {availableAgents.default_agents && availableAgents.default_agents.length > 0 && (
-                  <optgroup label="Platform Default Agents">
-                    {availableAgents.default_agents
-                      .filter((da) => !(availableAgents.my_agents || []).some((ma) => ma.agent_id === da.agent_id))
-                      .map((a) => (
-                        <option key={`platform_agent_${a.agent_id}`} value={a.agent_id}>
-                          {a.name}
-                        </option>
-                      ))}
-                  </optgroup>
-                )}
-              </select>
+              {allAgentsList.length === 0 ? (
+                <div className="p-3 bg-[var(--color-surface-muted)] border border-dashed border-[var(--color-border)] rounded-[var(--radius-main,0.375rem)] flex items-center justify-between gap-3">
+                  <span className="text-xs text-[var(--color-muted)]">
+                    No active custom agents found.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onNavigateAgents}
+                    className="px-3 py-1.5 text-xs font-semibold rounded-[var(--radius-main,0.375rem)] bg-[var(--color-primary)] text-white hover:opacity-90 transition-opacity shrink-0"
+                  >
+                    Create New Agent
+                  </button>
+                </div>
+              ) : (
+                <select
+                  value={selectedAgentId}
+                  onChange={(e) => setSelectedAgentId(e.target.value)}
+                  disabled={calling}
+                  className="w-full h-10 text-xs px-3 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-[var(--radius-main,0.375rem)] text-[var(--color-heading)] focus:outline-none focus:border-[var(--color-primary)] font-medium"
+                >
+                  {availableAgents.my_agents.map((a) => (
+                    <option key={`my_agent_${a.agent_id}`} value={a.agent_id}>
+                      {a.name}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
 
             {/* Selected Agent Preview Strip */}

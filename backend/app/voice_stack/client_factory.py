@@ -2,7 +2,11 @@ import logging
 import sys
 from typing import Any, Optional
 
-from app.models.voice_credentials import ResolvedVoiceProfile, VoiceCredentialsMissing
+from app.models.voice_credentials import (
+    CARTESIA_CREDIT_SWITCH_THRESHOLD,
+    ResolvedVoiceProfile,
+    VoiceCredentialsMissing,
+)
 from app.providers.deepgram.voice_agent import DeepgramVoiceAgentClient
 from app.voice_stack.protocol import VoiceClientProtocol
 from app.voice_stack.registry import is_cartesia_voice
@@ -17,6 +21,24 @@ BLOCKED_MESSAGE = "Voice plan setup incomplete for this organization. Ask your a
 BLOCKED_OUTCOME = "BLOCKED_MODEL_SETUP"
 
 
+def should_use_cartesia_voice_agent(profile: ResolvedVoiceProfile) -> bool:
+    """True when the call should route to Cartesia's native Voice Agent (bypassing Azure LLM & Deepgram STT).
+
+    Triggers when:
+    - Cartesia key (tts_key) is available and Cartesia voices are enabled, AND
+    - Either superadmin set credit_priority='voice_agent_first', OR
+    - Remaining character/token credits have dropped below CARTESIA_CREDIT_SWITCH_THRESHOLD (500).
+    """
+    if getattr(profile, "voice_access", "both") not in ("cartesia", "both"):
+        return False
+    if not getattr(profile, "tts_key", None):
+        return False
+    if getattr(profile, "credit_priority", "credits_first") == "voice_agent_first":
+        return True
+    remaining = getattr(profile, "tts_credits_remaining", None)
+    return remaining is not None and remaining < CARTESIA_CREDIT_SWITCH_THRESHOLD
+
+
 def economy_blocked_reason(profile: ResolvedVoiceProfile) -> Optional[str]:
     """A neutral reason code when the organization is on the Economy plan but is missing required settings
     (its own language model settings, or a Cartesia key when Cartesia voices are enabled); None otherwise."""
@@ -25,6 +47,8 @@ def economy_blocked_reason(profile: ResolvedVoiceProfile) -> Optional[str]:
     voice_access = getattr(profile, "voice_access", "both")
     if voice_access in ("cartesia", "both") and not getattr(profile, "tts_key", None):
         return MODEL_SETUP_INCOMPLETE
+    if should_use_cartesia_voice_agent(profile):
+        return None
     if profile.llm_endpoint and profile.llm_api_key and profile.llm_deployment:
         return None
     return MODEL_SETUP_INCOMPLETE
@@ -67,6 +91,16 @@ async def build_voice_client(
     Raises VoiceCredentialsMissing (neutral message) when no usable key exists, instead of connecting with an empty key.
     """
     profile = profile or await resolve_voice_profile(org_id)
+    if engine == "custom" and should_use_cartesia_voice_agent(profile):
+        from app.providers.cartesia.voice_agent import CartesiaVoiceAgentClient
+
+        logger.info(
+            "Routing org=%s to CartesiaVoiceAgentClient (priority=%s, remaining_credits=%s)",
+            org_id,
+            getattr(profile, "credit_priority", "credits_first"),
+            getattr(profile, "tts_credits_remaining", None),
+        )
+        return CartesiaVoiceAgentClient(api_key=profile.tts_key, **callbacks)
     if not profile.engine_key:
         raise VoiceCredentialsMissing(_NOT_CONFIGURED)
     if engine == "custom":
