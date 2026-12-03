@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from "react";
-import { UserSummary } from "../types";
+import React, { useState, useEffect, useMemo } from "react";
+import { UserSummary, OrganizationSummary } from "../types";
 import { fetchApi } from "../api-client";
 import { useAuth } from "../context/AuthContext";
 import {
@@ -13,6 +13,10 @@ import {
   UserCheck,
   UserX,
   ShieldOff,
+  Building2,
+  ShieldCheck,
+  Users,
+  Search,
 } from "lucide-react";
 import { Button } from "./ui/Button";
 import { Input } from "./ui/Input";
@@ -26,14 +30,22 @@ import { StatusIndicator } from "./ui/StatusIndicator";
 import { DataTable, Column } from "./ui/DataTable";
 
 export const AdminPanel: React.FC = () => {
-  const { user: currentUser } = useAuth();
+  const { user: currentUser, isSuperAdmin } = useAuth();
   const [users, setUsers] = useState<UserSummary[]>([]);
+  const [organizations, setOrganizations] = useState<OrganizationSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
+  // SuperAdmin card filters
+  const [orgSearch, setOrgSearch] = useState("");
+  const [roleFilter, setRoleFilter] = useState<"all" | "admin" | "user">("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("all");
+
   // Invite member modal state
   const [inviteModalOpen, setInviteModalOpen] = useState(false);
+  const [inviteOrgId, setInviteOrgId] = useState<string>("");
+  const [inviteOrgName, setInviteOrgName] = useState<string>("");
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -66,10 +78,17 @@ export const AdminPanel: React.FC = () => {
 
     const targetStatus = !userToToggle.is_active;
     try {
-      await fetchApi<UserSummary>(`/admin/users/${userToToggle.id}/status`, {
-        method: "PATCH",
-        body: JSON.stringify({ is_active: targetStatus }),
-      });
+      if (isSuperAdmin) {
+        await fetchApi<UserSummary>(`/superadmin/users/${userToToggle.id}`, {
+          method: "PUT",
+          body: JSON.stringify({ is_active: targetStatus }),
+        });
+      } else {
+        await fetchApi<UserSummary>(`/admin/users/${userToToggle.id}/status`, {
+          method: "PATCH",
+          body: JSON.stringify({ is_active: targetStatus }),
+        });
+      }
 
       setSuccessMsg(
         `User '${userToToggle.username}' has been ${targetStatus ? "activated" : "deactivated"}.`
@@ -86,8 +105,17 @@ export const AdminPanel: React.FC = () => {
   const loadUsers = async () => {
     try {
       setLoading(true);
-      const data = await fetchApi<UserSummary[]>("/admin/users");
-      setUsers(data);
+      if (isSuperAdmin) {
+        const [usersData, orgsData] = await Promise.all([
+          fetchApi<UserSummary[]>("/admin/users"),
+          fetchApi<OrganizationSummary[]>("/superadmin/organizations").catch(() => []),
+        ]);
+        setUsers(usersData);
+        setOrganizations(orgsData || []);
+      } else {
+        const data = await fetchApi<UserSummary[]>("/admin/users");
+        setUsers(data);
+      }
     } catch (err: any) {
       setError(err.message || "Failed to load team members");
     } finally {
@@ -97,7 +125,23 @@ export const AdminPanel: React.FC = () => {
 
   useEffect(() => {
     loadUsers();
-  }, []);
+  }, [isSuperAdmin]);
+
+  const openInviteForOrg = (orgId?: string, orgName?: string) => {
+    if (orgId) {
+      setInviteOrgId(orgId);
+      setInviteOrgName(orgName || orgId);
+    } else if (isSuperAdmin && organizations.length > 0) {
+      setInviteOrgId(organizations[0].organization_id);
+      setInviteOrgName(organizations[0].org_name);
+    } else {
+      setInviteOrgId("");
+      setInviteOrgName("");
+    }
+    setRole("user");
+    setInviteSpaceErrors({});
+    setInviteModalOpen(true);
+  };
 
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -106,12 +150,43 @@ export const AdminPanel: React.FC = () => {
     setSuccessMsg(null);
 
     try {
-      await fetchApi<UserSummary>("/admin/users", {
-        method: "POST",
-        body: JSON.stringify({ username, email, password, role }),
-      });
+      if (isSuperAdmin && role === "admin") {
+        if (!inviteOrgId) {
+          setError("Please select an organization for the new Admin.");
+          setIsSubmitting(false);
+          return;
+        }
+        const selectedOrg = organizations.find((o) => o.organization_id === inviteOrgId);
+        await fetchApi<UserSummary>("/superadmin/admins", {
+          method: "POST",
+          body: JSON.stringify({
+            username,
+            email,
+            password,
+            organization_id: inviteOrgId,
+            org_name: selectedOrg?.org_name || inviteOrgName || "Organization",
+          }),
+        });
+      } else {
+        const selectedOrg = organizations.find((o) => o.organization_id === inviteOrgId);
+        await fetchApi<UserSummary>("/admin/users", {
+          method: "POST",
+          body: JSON.stringify({
+            username,
+            email,
+            password,
+            role: "user",
+            ...(isSuperAdmin && inviteOrgId
+              ? {
+                  organization_id: inviteOrgId,
+                  org_name: selectedOrg?.org_name || inviteOrgName || "Organization",
+                }
+              : {}),
+          }),
+        });
+      }
 
-      setSuccessMsg(`User '${username}' created successfully.`);
+      setSuccessMsg(`User '${username}' (${role}) created successfully.`);
       setInviteModalOpen(false);
       setUsername("");
       setEmail("");
@@ -182,7 +257,7 @@ export const AdminPanel: React.FC = () => {
   const confirmDeleteUser = async () => {
     if (!userToDelete) return;
 
-    if (userToDelete.role === "admin" || userToDelete.role === "superadmin") {
+    if (!isSuperAdmin && (userToDelete.role === "admin" || userToDelete.role === "superadmin")) {
       setError("Admin accounts cannot be deleted directly.");
       setUserToDelete(null);
       return;
@@ -193,7 +268,10 @@ export const AdminPanel: React.FC = () => {
     setSuccessMsg(null);
 
     try {
-      await fetchApi(`/admin/users/${userToDelete.id}`, { method: "DELETE" });
+      const endpoint = isSuperAdmin
+        ? `/superadmin/users/${userToDelete.id}`
+        : `/admin/users/${userToDelete.id}`;
+      await fetchApi(endpoint, { method: "DELETE" });
       setSuccessMsg(`User ${userToDelete.email} removed from the workspace.`);
       setUserToDelete(null);
       await loadUsers();
@@ -315,12 +393,98 @@ export const AdminPanel: React.FC = () => {
   const adminCount = users.filter((u) => u.role === "admin" || u.role === "superadmin").length;
   const memberCount = users.length;
 
+  const groupedOrganizations = useMemo(() => {
+    if (!isSuperAdmin) return [];
+    const orgMap = new Map<
+      string,
+      { id: string; name: string; isPlatform: boolean; admins: UserSummary[]; members: UserSummary[] }
+    >();
+
+    // Seed from organizations API so empty orgs also appear
+    organizations.forEach((org) => {
+      orgMap.set(org.organization_id, {
+        id: org.organization_id,
+        name: org.org_name || org.organization_id,
+        isPlatform: false,
+        admins: [],
+        members: [],
+      });
+    });
+
+    users.forEach((u) => {
+      const isPlatformUser = u.role === "superadmin";
+      const orgKey = isPlatformUser ? "__platform__" : u.organization_id || u.id || "__unassigned__";
+      const orgTitle = isPlatformUser
+        ? "Platform SuperAdmins"
+        : orgMap.get(orgKey)?.name || u.org_name || u.organization_id || "Organization";
+
+      if (!orgMap.has(orgKey)) {
+        orgMap.set(orgKey, {
+          id: orgKey,
+          name: orgTitle,
+          isPlatform: isPlatformUser,
+          admins: [],
+          members: [],
+        });
+      }
+      const group = orgMap.get(orgKey)!;
+      if (u.role === "admin" || u.role === "superadmin") {
+        group.admins.push(u);
+      } else {
+        group.members.push(u);
+      }
+    });
+
+    const query = orgSearch.trim().toLowerCase();
+    const matchesMember = (u: UserSummary, orgName: string) => {
+      if (roleFilter === "admin" && u.role !== "admin" && u.role !== "superadmin") return false;
+      if (roleFilter === "user" && u.role !== "user") return false;
+      if (statusFilter === "active" && !u.is_active) return false;
+      if (statusFilter === "inactive" && u.is_active) return false;
+      if (!query) return true;
+      return (
+        orgName.toLowerCase().includes(query) ||
+        (u.username || "").toLowerCase().includes(query) ||
+        (u.email || "").toLowerCase().includes(query)
+      );
+    };
+
+    return Array.from(orgMap.values())
+      .map((grp) => {
+        const orgNameMatches = !query || grp.name.toLowerCase().includes(query) || grp.id.toLowerCase().includes(query);
+        const filteredAdmins = grp.admins.filter((u) => matchesMember(u, grp.name));
+        const filteredMembers = grp.members.filter((u) => matchesMember(u, grp.name));
+        const hasAnyMatch =
+          filteredAdmins.length > 0 ||
+          filteredMembers.length > 0 ||
+          (orgNameMatches && roleFilter === "all" && statusFilter === "all");
+
+        return {
+          ...grp,
+          admins: filteredAdmins,
+          members: filteredMembers,
+          totalAdmins: grp.admins.length,
+          totalUsers: grp.members.length,
+          hasAnyMatch,
+        };
+      })
+      .filter((g) => g.hasAnyMatch)
+      .sort((a, b) => {
+        if (a.isPlatform !== b.isPlatform) return a.isPlatform ? -1 : 1;
+        return a.name.localeCompare(b.name);
+      });
+  }, [isSuperAdmin, organizations, users, orgSearch, roleFilter, statusFilter]);
+
   return (
     <div className="space-y-6">
       {/* Page Header */}
       <PageHeader
         title="Team & Access Control"
-        description="Manage workspace team members, invite staff, and administer permissions."
+        description={
+          isSuperAdmin
+            ? "Manage administrators and team users across every organization."
+            : "Manage workspace team members, invite staff, and administer permissions."
+        }
         actions={
           <div className="flex items-center gap-2">
             <Button
@@ -335,7 +499,7 @@ export const AdminPanel: React.FC = () => {
             <Button
               variant="primary"
               size="sm"
-              onClick={() => setInviteModalOpen(true)}
+              onClick={() => openInviteForOrg()}
               leftIcon={<UserPlus className="w-3.5 h-3.5" />}
             >
               Invite Member
@@ -356,7 +520,13 @@ export const AdminPanel: React.FC = () => {
       )}
 
       {/* Summary KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div className={`grid grid-cols-1 ${isSuperAdmin ? "sm:grid-cols-3" : "sm:grid-cols-2"} gap-4`}>
+        {isSuperAdmin && (
+          <div className="p-4 rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xs space-y-1">
+            <span className="text-xs text-[var(--color-muted)] font-medium">Total Organizations</span>
+            <div className="text-2xl font-bold text-[var(--color-heading)]">{organizations.length}</div>
+          </div>
+        )}
         <div className="p-4 rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xs space-y-1">
           <span className="text-xs text-[var(--color-muted)] font-medium">Total Workspace Members</span>
           <div className="text-2xl font-bold text-[var(--color-heading)]">{memberCount}</div>
@@ -367,26 +537,217 @@ export const AdminPanel: React.FC = () => {
         </div>
       </div>
 
-      {/* Users DataTable */}
-      <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-[var(--color-heading)]">Organization Members</h3>
-          <span className="text-xs text-[var(--color-muted)]">{users.length} members total</span>
-        </div>
+      {/* SuperAdmin Organization Card View vs Regular Org Admin Table */}
+      {isSuperAdmin ? (
+        <div className="space-y-4">
+          {/* Search & Filter Bar */}
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+            <div className="relative flex-1 max-w-md">
+              <Search className="w-4 h-4 text-[var(--color-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={orgSearch}
+                onChange={(e) => setOrgSearch(e.target.value)}
+                placeholder="Search organization, admin, or user email..."
+                className="w-full h-9 pl-9 pr-3 text-xs rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-heading)] placeholder-[var(--color-muted)] focus:outline-none focus:border-[var(--color-primary)]"
+              />
+            </div>
+            <div className="flex items-center gap-2">
+              <select
+                value={roleFilter}
+                onChange={(e) => setRoleFilter(e.target.value as "all" | "admin" | "user")}
+                className="h-9 px-3 text-xs rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-heading)] focus:outline-none"
+              >
+                <option value="all">All Roles</option>
+                <option value="admin">Admins Only</option>
+                <option value="user">Users Only</option>
+              </select>
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value as "all" | "active" | "inactive")}
+                className="h-9 px-3 text-xs rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-heading)] focus:outline-none"
+              >
+                <option value="all">All Statuses</option>
+                <option value="active">Active</option>
+                <option value="inactive">Deactivated</option>
+              </select>
+            </div>
+          </div>
 
-        <DataTable
-          columns={columns}
-          data={users}
-          isLoading={loading}
-          loadingMessage="Loading team members..."
-          searchKey={["username", "email"]}
-          searchPlaceholder="Search members by username or email..."
-          emptyTitle="No team members yet"
-          emptyDescription="Click 'Invite Member' above to grant access to your workspace."
-          pagination={true}
-          pageSize={10}
-        />
-      </div>
+          {loading ? (
+            <div className="p-8 text-center text-xs text-[var(--color-muted)] border border-[var(--color-border)] rounded-[var(--radius-main,0.5rem)] bg-[var(--color-surface)]">
+              Loading organizations and team members...
+            </div>
+          ) : groupedOrganizations.length === 0 ? (
+            <div className="p-8 text-center text-xs text-[var(--color-muted)] border border-dashed border-[var(--color-border)] rounded-[var(--radius-main,0.5rem)] bg-[var(--color-surface)]">
+              No organizations or members match your current filters.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {groupedOrganizations.map((org) => {
+                const renderMemberRow = (u: UserSummary) => {
+                  const isSelf = currentUser?.id === u.id;
+                  const isPlatformOwner = u.role === "superadmin";
+                  return (
+                    <div
+                      key={u.id}
+                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-[var(--radius-main,0.375rem)] bg-[var(--color-surface-muted)]/60 border border-[var(--color-border)]/70"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-7 h-7 rounded bg-[var(--color-primary-light)] text-[var(--color-primary)] flex items-center justify-center text-xs font-semibold uppercase shrink-0">
+                          {u.username ? u.username.charAt(0) : "U"}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-medium text-xs text-[var(--color-heading)] truncate">{u.username}</span>
+                            <Badge variant={u.role === "admin" || u.role === "superadmin" ? "primary" : "default"} size="sm">
+                              {u.role}
+                            </Badge>
+                          </div>
+                          <div className="text-[11px] text-[var(--color-muted)] truncate">{u.email}</div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {u.is_active ? (
+                          <StatusIndicator status="active" label="Active" />
+                        ) : (
+                          <StatusIndicator status="inactive" label="Off" />
+                        )}
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setSelectedUser(u)}
+                          className="h-7 px-1.5 text-xs"
+                          title="Reset Password"
+                        >
+                          <Key className="w-3.5 h-3.5" />
+                        </Button>
+                        {!isSelf && !isPlatformOwner && (
+                          <>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setUserToToggle(u)}
+                              className={`h-7 px-1.5 text-xs ${
+                                u.is_active
+                                  ? "text-amber-600 dark:text-amber-400 hover:bg-amber-500/10"
+                                  : "text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10"
+                              }`}
+                              title={u.is_active ? "Deactivate Account" : "Activate Account"}
+                            >
+                              {u.is_active ? <UserX className="w-3.5 h-3.5" /> : <UserCheck className="w-3.5 h-3.5" />}
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setUserToDelete(u)}
+                              className="h-7 px-1.5 text-xs text-[var(--color-danger)] hover:bg-[var(--color-danger)]/10"
+                              title="Remove Member"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </Button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  );
+                };
+
+                return (
+                  <div
+                    key={org.id}
+                    className="rounded-[var(--radius-main,0.5rem)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xs overflow-hidden flex flex-col"
+                  >
+                    {/* Card Header */}
+                    <div className="px-4 py-3 bg-[var(--color-surface-muted)]/70 border-b border-[var(--color-border)] flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-8 h-8 rounded-[var(--radius-main,0.375rem)] bg-[var(--color-primary)]/10 text-[var(--color-primary)] flex items-center justify-center shrink-0">
+                          {org.isPlatform ? <ShieldCheck className="w-4 h-4" /> : <Building2 className="w-4 h-4" />}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <h3 className="text-sm font-bold text-[var(--color-heading)] truncate">{org.name}</h3>
+                            {!org.isPlatform && (
+                              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--color-surface)] border border-[var(--color-border)] text-[var(--color-muted)]">
+                                {org.id}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-[var(--color-muted)]">
+                            {org.totalAdmins} {org.totalAdmins === 1 ? "Admin" : "Admins"} &bull; {org.totalUsers}{" "}
+                            {org.totalUsers === 1 ? "User" : "Users"}
+                          </p>
+                        </div>
+                      </div>
+                      {!org.isPlatform && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => openInviteForOrg(org.id, org.name)}
+                          leftIcon={<UserPlus className="w-3.5 h-3.5" />}
+                          className="h-7 px-2.5 text-xs shrink-0"
+                        >
+                          Add Member
+                        </Button>
+                      )}
+                    </div>
+
+                    {/* Card Body: Admins & Users */}
+                    <div className="p-4 space-y-3 flex-1">
+                      <div className="space-y-1.5">
+                        <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--color-muted)] flex items-center gap-1.5">
+                          <ShieldCheck className="w-3.5 h-3.5 text-[var(--color-primary)]" />
+                          <span>{org.isPlatform ? "SuperAdmins" : `Administrators (${org.admins.length})`}</span>
+                        </div>
+                        {org.admins.length === 0 ? (
+                          <p className="text-[11px] text-[var(--color-muted)] italic pl-1">No administrators match.</p>
+                        ) : (
+                          <div className="space-y-1.5">{org.admins.map(renderMemberRow)}</div>
+                        )}
+                      </div>
+
+                      {!org.isPlatform && (
+                        <div className="space-y-1.5 pt-2 border-t border-[var(--color-border)]/60">
+                          <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--color-muted)] flex items-center gap-1.5">
+                            <Users className="w-3.5 h-3.5" />
+                            <span>Team Users ({org.members.length})</span>
+                          </div>
+                          {org.members.length === 0 ? (
+                            <p className="text-[11px] text-[var(--color-muted)] italic pl-1">No team users yet.</p>
+                          ) : (
+                            <div className="space-y-1.5">{org.members.map(renderMemberRow)}</div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      ) : (
+        /* Regular Org Admin Table */
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-semibold text-[var(--color-heading)]">Organization Members</h3>
+            <span className="text-xs text-[var(--color-muted)]">{users.length} members total</span>
+          </div>
+
+          <DataTable
+            columns={columns}
+            data={users}
+            isLoading={loading}
+            loadingMessage="Loading team members..."
+            searchKey={["username", "email"]}
+            searchPlaceholder="Search members by username or email..."
+            emptyTitle="No team members yet"
+            emptyDescription="Click 'Invite Member' above to grant access to your workspace."
+            pagination={true}
+            pageSize={10}
+          />
+        </div>
+      )}
 
       {/* Invite Member Modal */}
       <Modal
@@ -429,6 +790,30 @@ export const AdminPanel: React.FC = () => {
             leftIcon={<Lock className="w-4 h-4" />}
           />
           <PasswordRules password={password} />
+          {isSuperAdmin && (
+            <div>
+              <label className="block text-xs font-medium text-[var(--color-heading)] mb-1.5">
+                Organization
+              </label>
+              <select
+                required
+                value={inviteOrgId}
+                onChange={(e) => {
+                  const selected = organizations.find((o) => o.organization_id === e.target.value);
+                  setInviteOrgId(e.target.value);
+                  setInviteOrgName(selected?.org_name || "");
+                }}
+                className="w-full h-9 text-xs px-3 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-[var(--radius-main,0.375rem)] text-[var(--color-heading)] focus:outline-none"
+              >
+                <option value="">-- Select Organization --</option>
+                {organizations.map((org) => (
+                  <option key={org.organization_id} value={org.organization_id}>
+                    {org.org_name} ({org.organization_id})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <div>
             <label className="block text-xs font-medium text-[var(--color-heading)] mb-1.5">
               Access Role
@@ -438,14 +823,11 @@ export const AdminPanel: React.FC = () => {
               onChange={(e) => setRole(e.target.value as "user" | "admin")}
               className="w-full h-9 text-xs px-3 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-[var(--radius-main,0.375rem)] text-[var(--color-heading)] focus:outline-none"
             >
-              {/* This page only creates standard users: the server rejects role "admin" here. */}
-              <option value="user">User (Standard Calling & Agent Access)</option>
+              <option value="user">User (Standard Calling &amp; Agent Access)</option>
+              {isSuperAdmin && (
+                <option value="admin">Admin (Organization Administrator)</option>
+              )}
             </select>
-            {currentUser?.role === "superadmin" && (
-              <p className="mt-1.5 text-[11px] text-[var(--color-muted)] leading-snug">
-                To add an Admin to an organization, open the Super Admin panel, find the organization and use "Add Admin".
-              </p>
-            )}
           </div>
           <div className="pt-2 flex justify-end gap-2">
             <Button

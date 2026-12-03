@@ -12,6 +12,8 @@ class CreateUserRequest(BaseModel):
     email: EmailStr
     password: str = Field(..., min_length=6)
     role: str = Field("user", description="Must be 'user'")
+    organization_id: Optional[str] = None
+    org_name: Optional[str] = None
 
     @field_validator("username", "password")
     @classmethod
@@ -50,9 +52,13 @@ async def create_user(req: CreateUserRequest, current_admin: Dict[str, Any] = De
             detail = "Org Admins can only create standard 'user' client accounts for their organization."
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=detail)
 
-    # Scoped strictly to the admin's organization
-    admin_org_id = current_admin.get("organization_id") or current_admin["id"]
-    admin_org_name = current_admin.get("org_name") or "Organization"
+    # Scoped strictly to the admin's organization unless SuperAdmin targets a specific org
+    if current_admin.get("role") == "superadmin" and req.organization_id:
+        admin_org_id = req.organization_id
+        admin_org_name = req.org_name or "Organization"
+    else:
+        admin_org_id = current_admin.get("organization_id") or current_admin["id"]
+        admin_org_name = current_admin.get("org_name") or "Organization"
 
     try:
         new_user = await UserRepository.create_user(
