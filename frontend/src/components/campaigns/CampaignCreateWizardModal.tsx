@@ -857,8 +857,17 @@ export function CampaignCreateWizardModal({
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="e.g., Q3 High-Value Enterprise Outreach"
-                    className="w-full px-3 py-2 text-sm rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
+                    className={`w-full px-3 py-2 text-sm rounded-md border bg-[var(--color-surface)] text-[var(--color-text)] focus:outline-none focus:ring-1 ${
+                      name.trim().length > 0 && !/^[A-Za-z]/.test(name.trim())
+                        ? "border-red-500 focus:ring-red-500"
+                        : "border-[var(--color-border)] focus:ring-[var(--color-primary)]"
+                    }`}
                   />
+                  {name.trim().length > 0 && !/^[A-Za-z]/.test(name.trim()) && (
+                    <p className="text-xs font-medium text-red-500">
+                      Campaign name must start with an alphabet letter (A-Z), not a number or special character.
+                    </p>
+                  )}
                 </div>
 
                 <div className="space-y-1.5 text-left">

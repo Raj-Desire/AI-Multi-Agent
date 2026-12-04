@@ -1052,8 +1052,17 @@ export function CampaignCreateWizardView({
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="e.g. Q3 Healthcare Provider Outreach"
-                    className="w-full px-3.5 py-2 text-xs rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] font-medium focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
+                    className={`w-full px-3.5 py-2 text-xs rounded-md border bg-[var(--color-surface)] text-[var(--color-text)] font-medium focus:outline-none focus:ring-1 ${
+                      name.trim().length > 0 && !/^[A-Za-z]/.test(name.trim())
+                        ? "border-red-500 focus:ring-red-500"
+                        : "border-[var(--color-border)] focus:ring-[var(--color-primary)]"
+                    }`}
                   />
+                  {name.trim().length > 0 && !/^[A-Za-z]/.test(name.trim()) && (
+                    <p className="text-xs font-medium text-red-500">
+                      Campaign name must start with an alphabet letter (A-Z), not a number or special character.
+                    </p>
+                  )}
                   <p className="text-[11px] text-[var(--color-muted)]">
                     A distinct internal label for monitoring campaign analytics and dispatch queues.
                   </p>

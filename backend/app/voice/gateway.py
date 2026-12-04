@@ -580,7 +580,9 @@ async def run_voice_stream(websocket: WebSocket, provider: TelephonyProvider):
             from app.api.v1.voice import detect_conversation_conclusion
             # Never conclude on initial greeting (turn 0) or before the user has even spoken!
             caller_left = caller_farewell_at is not None and time.time() - caller_farewell_at < 20.0
-            if user_spoke and turn_counter >= 1 and (caller_left or detect_conversation_conclusion(content)):
+            # A lone "hello?" or noise blip is not a conversation: the agent's reply to it must never hang up the call.
+            # Only a caller who really talked (2+ words) or who said goodbye themselves lets an agent farewell end it.
+            if user_spoke and turn_counter >= 1 and (caller_left or (real_conversation and detect_conversation_conclusion(content))):
                 lower_content = content.lower()
                 is_voicemail_or_machine = (
                     "voicemail detected" in lower_content or
@@ -932,6 +934,12 @@ async def run_voice_stream(websocket: WebSocket, provider: TelephonyProvider):
                 # Twilio audio-based answering-machine verdict (any language).
                 from app.voice.call_end_classifier import MACHINE_CALLS
                 amd_result = MACHINE_CALLS.pop(session.twilio_call_sid, None) if session and session.twilio_call_sid else None
+                if amd_result == "machine_start":
+                    # Twilio's quick first guess (about 2s in, before the caller has said a word) also fires on real
+                    # people. Hanging up on it ended live calls right after the greeting. It is only a hint now: real
+                    # voicemail is still ended by the transcript detectors; definite verdicts (machine_end_*, fax) end it here.
+                    logger.warning("[VoiceGateway:AMD] Ignoring weak 'machine_start' hint; waiting for what the caller actually says.")
+                    amd_result = None
                 if amd_result and not is_concluding_call:
                     is_concluding_call = True
                     lang = language_follower.tracker.current

@@ -9,6 +9,7 @@ import { AgentStepHeader } from "./agent-creator/AgentStepHeader";
 import { AgentStepper } from "./agent-creator/AgentStepper";
 import { Step1Basics } from "./agent-creator/Step1Basics";
 import { Step2RoleConversation } from "./agent-creator/Step2RoleConversation";
+import { isBusinessHoursValid } from "./agent-creator/BusinessHoursPicker";
 import { Step3VoiceLanguage } from "./agent-creator/Step3VoiceLanguage";
 import { Step4PersonalityCommunication } from "./agent-creator/Step4PersonalityCommunication";
 import { Step5BehaviorSafety } from "./agent-creator/Step5BehaviorSafety";
@@ -100,6 +101,10 @@ export function AgentEditorModal({
       };
     }
     setAgentData(baseAgent);
+    // Editing a saved Orchestrator must open the Orchestrator editor, not the Prebuilt Role preset list.
+    if (baseAgent.is_orchestrator) {
+      setSelectedPurposeId("orchestrator");
+    }
     setInitialSnapshot(JSON.stringify(baseAgent));
     const initFp = computeConfigFingerprint(baseAgent);
     setLastSynthesizedFingerprint(baseAgent.system_prompt && baseAgent.system_prompt.trim().length > 50 ? initFp : "");
@@ -136,6 +141,11 @@ export function AgentEditorModal({
     } else if (stepNumber === 2) {
       if (!agentData.objective || !agentData.objective.trim()) {
         setShowValidationErrors(true);
+        return false;
+      }
+      if (!isBusinessHoursValid((agentData as any).operating_hours)) {
+        setShowValidationErrors(true);
+        setErrorMsg("Closing time must be after opening time.");
         return false;
       }
     } else if (stepNumber === 6) {

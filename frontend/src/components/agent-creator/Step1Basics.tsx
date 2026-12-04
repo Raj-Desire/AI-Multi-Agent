@@ -21,6 +21,15 @@ interface ChildAgentOption {
   name: string;
   role?: string;
   agent_entity_scope?: string;
+  language?: { multilingual?: boolean; primary?: string; secondary?: string[] };
+  voice?: { language?: string };
+}
+
+/** Languages an agent speaks: its primary, plus its secondary languages when multilingual is on. */
+function agentLanguages(a: ChildAgentOption): { primary: string; all: string[] } {
+  const primary = a.language?.primary || a.voice?.language || "en";
+  const extra = a.language?.multilingual ? a.language?.secondary || [] : [];
+  return { primary, all: [primary, ...extra.filter((l) => l !== primary)] };
 }
 
 interface IntentRule {
@@ -90,6 +99,19 @@ export function Step1Basics({
     if (isOrchestratorMode && availableAgents.length === 0) fetchAvailableAgents();
   }, [isOrchestratorMode]);
 
+  // The modal loads the saved agent after this component first renders, so the useState initialisers above can see an
+  // empty config. Re-hydrate from the saved record whenever a different agent is loaded; without this the sync effect
+  // below writes the empty selection back over the saved child agents.
+  const loadedAgentId = (agentData as any).agent_id as string | undefined;
+  useEffect(() => {
+    const saved = (agentData as any).orchestrator_config;
+    if (!saved) return;
+    setSelectedChildIds(saved.child_agent_ids || []);
+    setRoutingStrategy(saved.routing_strategy || "intent");
+    setIntentRules(saved.intent_routing_rules || []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadedAgentId]);
+
   // Sync orchestrator config back to agentData whenever it changes
   useEffect(() => {
     if (isOrchestratorMode) {
@@ -108,6 +130,41 @@ export function Step1Basics({
       } as any));
     }
   }, [selectedChildIds, routingStrategy, intentRules, isOrchestratorMode]);
+
+  // The Orchestrator's language follows its selected agents so its voice never conflicts with theirs:
+  // same language everywhere -> that language; mixed -> multilingual, opening in the most common primary language.
+  useEffect(() => {
+    if (!isOrchestratorMode || selectedChildIds.length === 0 || availableAgents.length === 0) return;
+    const chosen = availableAgents.filter((a) => selectedChildIds.includes(a.agent_id));
+    if (chosen.length === 0) return;
+    const langs = chosen.map(agentLanguages);
+    const counts = new Map<string, number>();
+    langs.forEach((l) => counts.set(l.primary, (counts.get(l.primary) || 0) + 1));
+    const primary = [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0];
+    const secondary = [...new Set(langs.flatMap((l) => l.all))].filter((l) => l !== primary);
+    const multilingual = secondary.length > 0;
+    setAgentData((prev) => {
+      const p = prev as any;
+      const sameLang = p.voice?.language === primary && p.listen?.language === primary;
+      const sameCfg =
+        p.language?.primary === primary &&
+        !!p.language?.multilingual === multilingual &&
+        JSON.stringify(p.language?.secondary || []) === JSON.stringify(secondary);
+      if (sameLang && sameCfg) return prev;
+      const langInfo = SUPPORTED_LANGUAGES.find((l) => l.code === primary);
+      return {
+        ...p,
+        language: { multilingual, primary, secondary },
+        voice: {
+          ...p.voice,
+          language: primary,
+          // Keep the chosen voice when it already speaks this language; otherwise use the language's default voice.
+          voice: sameLang ? p.voice?.voice : langInfo?.defaultVoice || p.voice?.voice,
+        },
+        listen: { ...p.listen, language: primary },
+      } as any;
+    });
+  }, [selectedChildIds, availableAgents, isOrchestratorMode]);
 
   const fetchAvailableAgents = async () => {
     setLoadingAgents(true);

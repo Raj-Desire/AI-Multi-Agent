@@ -62,6 +62,21 @@ async def create_campaign(
     service: CampaignService = Depends(get_campaign_service)
 ):
     """Creates a new outbound campaign with selected prospects and calling rules."""
+    import re
+    trimmed_name = (payload.name or "").strip()
+    if not trimmed_name or not re.match(r"^[A-Za-z]", trimmed_name):
+        raise HTTPException(
+            status_code=400,
+            detail="Campaign name must start with an alphabet letter (A-Z)."
+        )
+    # list_campaigns returns an (items, total) tuple, not a dict.
+    existing_items, _total = await service.list_campaigns(ctx, search=trimmed_name, page=1, page_size=50)
+    if any(((c.get("name") if isinstance(c, dict) else getattr(c, "name", "")) or "").strip().lower() == trimmed_name.lower() for c in existing_items):
+        raise HTTPException(
+            status_code=409,
+            detail="Campaign name must be unique. A campaign with this name already exists."
+        )
+
     # Organization Campaign Creation Quota Check
     if ctx.role != "superadmin":
         from app.services.credit_service import credit_service

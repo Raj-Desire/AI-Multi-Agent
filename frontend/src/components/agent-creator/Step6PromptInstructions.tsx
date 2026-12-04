@@ -65,7 +65,12 @@ export function computeConfigFingerprint(agentData: Partial<AgentConfig>): strin
     agentData.voice?.language || "",
     agentData.voice?.speed || 1.0,
     (agentData.guardrails?.restricted_actions || []).join(","),
-    JSON.stringify(agentData.personality || {})
+    JSON.stringify(agentData.personality || {}),
+    // Orchestrator inputs: adding/removing a specialist or changing its language/routing makes the prompt stale.
+    agentData.is_orchestrator ? "orch" : "",
+    [...(agentData.orchestrator_config?.child_agent_ids || [])].sort().join(","),
+    agentData.orchestrator_config?.routing_strategy || "",
+    JSON.stringify(agentData.language || {})
   ].join("|");
 }
 

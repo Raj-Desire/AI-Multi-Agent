@@ -21,6 +21,50 @@ def apply_voice_engine_policy(role: str, incoming: str, existing: Optional[str])
     return existing or "managed"
 
 
+def derive_orchestrator_language(children: List[AgentConfiguration]) -> Optional[Dict[str, Any]]:
+    """Language setup an Orchestrator needs so it never conflicts with its specialists.
+
+    Same language everywhere -> that language, single-language. Mixed -> multilingual: the most common primary language
+    opens the call and every other language the specialists speak is allowed as a secondary."""
+    if not children:
+        return None
+    per_agent = []
+    for c in children:
+        lang = getattr(c, "language", None)
+        primary = (getattr(lang, "primary", None) or getattr(getattr(c, "voice", None), "language", None) or "en")
+        extra = list(getattr(lang, "secondary", None) or []) if getattr(lang, "multilingual", False) else []
+        per_agent.append((primary, [primary] + [l for l in extra if l != primary]))
+    counts: Dict[str, int] = {}
+    for primary, _ in per_agent:
+        counts[primary] = counts.get(primary, 0) + 1
+    primary = max(counts, key=lambda k: counts[k])  # ties keep the first-selected agent's language
+    secondary = sorted({l for _, langs in per_agent for l in langs if l != primary})
+    return {"primary": primary, "secondary": secondary, "multilingual": bool(secondary)}
+
+
+async def align_orchestrator_language(agent_repo: AgentRepository, org_id: Optional[str], config: AgentConfiguration) -> None:
+    """On save, an Orchestrator takes its language from the specialists it routes to (also fixes ones saved before this
+    existed, or saved through the API). A specialist that cannot be loaded is skipped."""
+    if not getattr(config, "is_orchestrator", False) or not config.orchestrator_config:
+        return
+    children = []
+    for cid in config.orchestrator_config.child_agent_ids or []:
+        try:
+            child = await agent_repo.get_by_id(org_id, cid)
+        except Exception:
+            child = None
+        if child:
+            children.append(child)
+    plan = derive_orchestrator_language(children)
+    if not plan:
+        return
+    config.language.primary = plan["primary"]
+    config.language.secondary = plan["secondary"]
+    config.language.multilingual = plan["multilingual"]
+    if getattr(config, "listen", None) is not None:
+        config.listen.language = plan["primary"]
+
+
 _ENGINE_LABELS = {"aura": "Aura", "cartesia": "Sonic"}
 
 
@@ -125,6 +169,7 @@ class AgentService:
             config.organization_id = ctx.organization_id
 
         await align_voice_with_org_plan(org_id, config)
+        await align_orchestrator_language(self.agent_repo, org_id, config)
         config.voice_engine = apply_voice_engine_policy(ctx.role, config.voice_engine, None)
         config.owner_user_id = ctx.user_id
         config.created_by = ctx.user_id
@@ -179,6 +224,7 @@ class AgentService:
         payload.organization_id = existing.organization_id
         payload.scope = existing.scope
         await align_voice_with_org_plan(existing.organization_id or ctx.organization_id, payload)
+        await align_orchestrator_language(self.agent_repo, existing.organization_id or ctx.organization_id, payload)
         payload.voice_engine = apply_voice_engine_policy(ctx.role, payload.voice_engine, existing.voice_engine)
         return await self.agent_repo.update(
             agent_id=agent_id,
