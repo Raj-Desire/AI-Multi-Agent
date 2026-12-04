@@ -103,7 +103,7 @@ const fieldClass =
   "w-full h-8 px-2.5 text-xs bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-[var(--color-heading)] focus:outline-none focus:border-[var(--color-primary)]/60 focus:ring-1 focus:ring-[var(--color-primary)]/20 transition-all";
 
 export function isBusinessHoursValid(value?: { hours?: string | null } | null): boolean {
-  const { open, close } = parseHours(value?.hours);
+  const { open, close } = parseHours(value?.hours ?? undefined);
   if (open && close && TIME_SLOTS.indexOf(close) <= TIME_SLOTS.indexOf(open)) {
     return false;
   }
