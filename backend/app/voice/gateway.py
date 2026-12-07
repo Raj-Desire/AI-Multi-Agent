@@ -485,6 +485,7 @@ async def run_voice_stream(websocket: WebSocket, provider: TelephonyProvider):
             if not is_concluding_call:
                 try:
                     from app.voice.ivr_detector import SmartIVRDetector
+                    from app.numerology.guard import blocks_hangup
                     # IVR menus arrive in several short segments ("for sales..." / "press one"), so also
                     # scan the last few caller turns joined together, not just this one.
                     # Zero-latency script check, so a switch to Hindi/Gujarati/etc. applies before the LLM verdict.
@@ -496,7 +497,7 @@ async def run_voice_stream(websocket: WebSocket, provider: TelephonyProvider):
                     ivr_res = SmartIVRDetector.analyze_transcript(content, enabled_rules=cached_rules_map)
                     if not ivr_res.is_ivr and len(recent_user_texts) > 1:
                         ivr_res = SmartIVRDetector.analyze_transcript(window_text, enabled_rules=cached_rules_map)
-                    if not ivr_res.is_ivr and not bare_no_answers_question(content) and SmartIVRDetector.is_user_refusal(content):
+                    if not ivr_res.is_ivr and not bare_no_answers_question(content) and not blocks_hangup(agent_config, content) and SmartIVRDetector.is_user_refusal(content):
                         logger.info(f"[VoiceGateway] Caller declined to continue ({words_summary(content)}). Concluding and hanging up.")
                         is_concluding_call = True
                         asyncio.create_task(conclude_and_hangup(content, "USER_DECLINED"))
@@ -737,7 +738,10 @@ async def run_voice_stream(websocket: WebSocket, provider: TelephonyProvider):
         if agent_config and getattr(agent_config, "language", None):
             langs = [agent_config.language.primary, *agent_config.language.secondary]
         last_agent_line = next((t.get("content", "") for t in reversed(live_transcript_turns) if t.get("role") == "assistant"), "")
-        verdict = await classify_turn(heard_text, langs, stt_language=stt_language(), speaking=get_language_tracker().current,
+        from app.numerology.guard import blocks_hangup, is_plain_answer as _plain
+        # A numerology caller's short answer is judged on its own, not with the earlier "no, no" turns joined to it.
+        judged = latest_text if _plain(agent_config, latest_text) else heard_text
+        verdict = await classify_turn(judged, langs, stt_language=stt_language(), speaking=get_language_tracker().current,
                                       latest=latest_text, agent_last=last_agent_line)
         # A question ("Why are you calling me?", "Who is this?") is never a refusal, whatever the model says
         words = latest_text.strip().lower().split()
@@ -753,7 +757,8 @@ async def run_voice_stream(websocket: WebSocket, provider: TelephonyProvider):
         machine = bool(verdict) and verdict.is_machine and not is_plain_answer(agent_config, latest_text)
         # A bare "no" to the agent's yes/no question is an answer; the agent's script carries on from it.
         bare_no = is_bare_no_to_question(latest_text, last_agent_line)
-        should_end = bool(verdict) and (machine or (verdict.wants_to_end and not is_question and not friendly and not bare_no))
+        should_end = bool(verdict) and (machine or (verdict.wants_to_end and not is_question and not friendly and not bare_no
+                                                        and not blocks_hangup(agent_config, latest_text)))
         if not is_concluding_call and not should_end:
             # The model's verdict wins: it knows Hindi that a Gujarati-tuned recognizer wrote in Gujarati script.
             verdict_lang = verdict.language if verdict and verdict.language else None

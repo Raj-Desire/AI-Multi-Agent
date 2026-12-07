@@ -446,6 +446,9 @@ class DeepgramVoiceAgentClient:
                 elif event_type == DeepgramEventType.CONVERSATION_TEXT:
                     role = data.get("role", "assistant")
                     content = data.get("content", "")
+                    if role == "user":
+                        # Stored before any function call can run: the date logic reads the caller's own words.
+                        self._numerology_state["last_caller_text"] = content or ""
                     if self.on_transcript:
                         await self.on_transcript(role, content)
 

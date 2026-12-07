@@ -470,6 +470,8 @@ class PipelineVoiceClient:
         start = len(self._history)
         try:
             self._history.append({"role": "user", "content": user_text})
+            if any(t.get("function", {}).get("name") == DATE_FUNCTION for t in self._tools):
+                self._numerology_state["last_caller_text"] = user_text  # every turn, before the model can call a tool
             await self._prerun_birth_date(user_text)
             await self._emit("ConversationText", {"role": "user", "content": user_text})
             await self._call(self.on_transcript, "user", user_text)
