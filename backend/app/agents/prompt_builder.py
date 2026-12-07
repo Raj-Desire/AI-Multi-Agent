@@ -127,24 +127,44 @@ class VoicePromptBuilder:
         caller_name_resolved = prospect_name if prospect_name else ("there" if "Hi {{caller_name}}" in text or "Hello {{caller_name}}" in text else "")
         caller_name_clean = caller_name_resolved.strip()
 
-        # Replacement mapping
+        # Build normalized contact field map from _prospect_data (standard + custom fields)
+        contact_field_map: Dict[str, str] = {}
+        if hasattr(config, "_prospect_data") and isinstance(getattr(config, "_prospect_data"), dict):
+            for raw_k, raw_v in getattr(config, "_prospect_data").items():
+                if raw_v is None:
+                    continue
+                val_str = str(raw_v).strip()
+                if not val_str:
+                    continue
+                norm_k = str(raw_k).strip().lower().replace(" ", "_")
+                if norm_k:
+                    contact_field_map[norm_k] = val_str
+
+        # Replacement mapping (core system & agent tokens)
         replacements = {
-            "{{company_name}}": company_name,
-            "{{agent_name}}": spoken_agent_name,
-            "{{agent_role}}": agent_role,
-            "{{agent_objective}}": agent_objective,
-            "{{caller_name}}": caller_name_clean or "there",
-            "{{prospect_name}}": prospect_name or "there",
-            "{{prospect_company}}": prospect_company or "your team",
-            "{{caller_phone}}": prospect_phone or caller_phone or "your phone number",
-            "{{operating_hours}}": hours_str,
-            "{{office_location}}": full_address,
-            "{{current_time}}": "the current time"
+            "company_name": company_name,
+            "agent_name": spoken_agent_name,
+            "agent_role": agent_role,
+            "agent_objective": agent_objective,
+            "caller_name": caller_name_clean or "there",
+            "prospect_name": prospect_name or "there",
+            "prospect_company": prospect_company or "your team",
+            "caller_phone": prospect_phone or caller_phone or "your phone number",
+            "operating_hours": hours_str,
+            "office_location": full_address,
+            "current_time": "the current time",
         }
 
-        result = text
-        for token, val in replacements.items():
-            result = result.replace(token, val)
+        def _resolve_token(match: re.Match) -> str:
+            raw_token = match.group(1).strip().lower().replace(" ", "_")
+            if raw_token in replacements:
+                return replacements[raw_token]
+            if raw_token in contact_field_map:
+                return contact_field_map[raw_token]
+            # Missing or empty contact field: ignore and continue cleanly
+            return ""
+
+        result = re.sub(r"\{\{\s*([a-zA-Z0-9_.\- ]+?)\s*\}\}", _resolve_token, text)
 
         # Clean double spaces or awkward punctuation from empty dynamic substitutions
         # Collapse runs of spaces and blank lines only: the line breaks keep the prompt's structure (rule lists,

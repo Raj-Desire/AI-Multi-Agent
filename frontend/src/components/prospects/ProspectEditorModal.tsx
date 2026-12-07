@@ -30,6 +30,8 @@ interface ProspectEditorModalProps {
   onSaved: (prospect: Prospect) => void;
   prospect?: Prospect | null;
   availableGroups?: string[];
+  orgCustomColumns?: { key: string; label: string }[];
+  onAddCustomColumn?: (label: string) => void;
 }
 
 const STATUS_OPTIONS: { value: ProspectStatus; label: string }[] = [
@@ -51,6 +53,8 @@ export function ProspectEditorModal({
   onSaved,
   prospect,
   availableGroups = [],
+  orgCustomColumns = [],
+  onAddCustomColumn,
 }: ProspectEditorModalProps) {
   const isEditing = Boolean(prospect);
 
@@ -71,6 +75,15 @@ export function ProspectEditorModal({
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   const [isSaving, setIsSaving] = useState(false);
+  const [customFields, setCustomFields] = useState<Record<string, any>>(prospect?.custom_fields || {});
+  const [newFieldLabel, setNewFieldLabel] = useState("");
+  const [showAddField, setShowAddField] = useState(false);
+
+  useEffect(() => {
+    setCustomFields(prospect?.custom_fields || {});
+    setNewFieldLabel("");
+    setShowAddField(false);
+  }, [prospect, isOpen]);
 
   // Click outside to close group dropdown
   useEffect(() => {
@@ -190,7 +203,7 @@ export function ProspectEditorModal({
       status,
       group_name: groupTag.trim() || undefined,
       tags: parsedTags,
-      custom_fields: prospect?.custom_fields || {},
+      custom_fields: customFields,
     };
 
     try {
@@ -506,6 +519,108 @@ export function ProspectEditorModal({
               </div>
             )}
           </div>
+        </div>
+
+        {/* Custom Fields (Org-wide + Contact-specific) */}
+        <div className="pt-2 border-t border-[var(--color-border)]/70 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-[var(--color-heading)]">
+              Custom Fields
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowAddField((prev) => !prev)}
+              className="text-[11px] font-semibold text-[var(--color-primary)] hover:underline flex items-center gap-1 cursor-pointer"
+            >
+              <Plus className="w-3 h-3" />
+              Add Custom Field
+            </button>
+          </div>
+
+          {showAddField && (
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={newFieldLabel}
+                onChange={(e) => setNewFieldLabel(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    const lbl = newFieldLabel.trim();
+                    if (!lbl) return;
+                    const key = lbl.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+                    if (key) {
+                      setCustomFields((prev) => ({ ...prev, [key]: prev[key] ?? "" }));
+                      onAddCustomColumn?.(lbl);
+                    }
+                    setNewFieldLabel("");
+                    setShowAddField(false);
+                  }
+                }}
+                placeholder="Field name (e.g. Birthdate, City, Plan)..."
+                className="flex-1 px-2.5 py-1.5 text-xs rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface-muted)] text-[var(--color-heading)] focus:outline-none focus:border-[var(--color-primary)]"
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  const lbl = newFieldLabel.trim();
+                  if (!lbl) return;
+                  const key = lbl.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+                  if (key) {
+                    setCustomFields((prev) => ({ ...prev, [key]: prev[key] ?? "" }));
+                    onAddCustomColumn?.(lbl);
+                  }
+                  setNewFieldLabel("");
+                  setShowAddField(false);
+                }}
+              >
+                Add
+              </Button>
+            </div>
+          )}
+
+          {(() => {
+            const fieldMap = new Map<string, string>();
+            orgCustomColumns.forEach((c) => fieldMap.set(c.key, c.label));
+            Object.keys(customFields || {}).forEach((k) => {
+              if (!fieldMap.has(k)) {
+                fieldMap.set(k, k.replace(/_/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase()));
+              }
+            });
+            const entries = Array.from(fieldMap.entries());
+            if (entries.length === 0) {
+              return (
+                <p className="text-[11px] text-[var(--color-muted)]">
+                  No custom fields yet. Click "+ Add Custom Field" to add one for your organization.
+                </p>
+              );
+            }
+            return (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {entries.map(([key, label]) => (
+                  <div key={key} className="space-y-1">
+                    <label className="block text-[11px] font-medium text-[var(--color-muted)]">
+                      {label}
+                    </label>
+                    <input
+                      type="text"
+                      value={customFields?.[key] ?? ""}
+                      onChange={(e) =>
+                        setCustomFields((prev) => ({
+                          ...prev,
+                          [key]: e.target.value,
+                        }))
+                      }
+                      placeholder={`Enter ${label.toLowerCase()}...`}
+                      className="w-full px-3 py-1.5 text-xs rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface-muted)] text-[var(--color-heading)] focus:outline-none focus:border-[var(--color-primary)]"
+                    />
+                  </div>
+                ))}
+              </div>
+            );
+          })()}
         </div>
 
         {/* Footer Actions */}

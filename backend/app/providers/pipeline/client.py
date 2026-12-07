@@ -149,6 +149,8 @@ class PipelineVoiceClient:
         self._closed = False
         self._session_id: Optional[str] = None
         self._numerology_state: Dict[str, Any] = {}
+        self.is_tool_running: bool = False
+        self.is_agent_thinking: bool = False
         self._knowledge_runner: Optional[Callable[[Any], Awaitable[str]]] = None
 
         self._system_prompt = ""
@@ -614,6 +616,7 @@ class PipelineVoiceClient:
                 self._start_hold_line(calls)
             rounds += 1
             answers: List[dict] = []
+            self.is_tool_running = True
             try:
                 for c in calls:
                     logger.info("[Economy] tool call %s", c.name)
@@ -626,6 +629,8 @@ class PipelineVoiceClient:
             except BaseException:
                 self._record_assistant(spoken)  # unanswered calls are dropped, so the history stays valid
                 raise
+            finally:
+                self.is_tool_running = False
             # the call and all of its answers enter the history together; the sentences written before the call
             # may still be playing, so the call carries what the model wrote
             self._history.append({

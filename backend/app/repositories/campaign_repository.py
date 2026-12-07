@@ -166,6 +166,9 @@ class CampaignRepository:
                 query = "SELECT * FROM c WHERE c.status IN ('running', 'scheduled')"
                 try:
                     items = list(container.query_items(query=query, enable_cross_partition_query=True))
+                    # The database is the source of truth: a campaign stopped/paused by another worker process
+                    # may still look RUNNING in this process's memory, so only trust what the database returns.
+                    all_dict = {}
                     for item in items:
                         c = Campaign.model_validate(item)
                         all_dict[c.id] = c
@@ -177,6 +180,24 @@ class CampaignRepository:
             return active_list
 
         return await asyncio.to_thread(_sync_active)
+
+    async def get_fresh_status(self, organization_id: str, campaign_id: str) -> Optional[str]:
+        """Reads the campaign status straight from the database (bypassing the in-memory copy) and refreshes the
+        in-memory copy. Used by the dialer so a Stop/Pause made anywhere takes effect immediately."""
+        def _sync_fresh():
+            container = get_campaigns_container()
+            if container:
+                try:
+                    item = container.read_item(item=campaign_id, partition_key=organization_id)
+                    c = Campaign.model_validate(item)
+                    self._memory_store[c.id] = c
+                    return str(getattr(c.status, "value", c.status)).lower()
+                except Exception as e:
+                    print(f"[CampaignRepository Error] get_fresh_status: {e}")
+            mem = self._memory_store.get(campaign_id)
+            return str(getattr(mem.status, "value", mem.status)).lower() if mem else None
+
+        return await asyncio.to_thread(_sync_fresh)
 
     async def save(self, campaign: Campaign) -> Campaign:
         def _sync_save():

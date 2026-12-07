@@ -138,6 +138,27 @@ export function Step6PromptInstructions({
   const promptTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const promptWorkspaceRef = useRef<HTMLDivElement | null>(null);
 
+  // Contact fields available from Contacts / Leads (standard + custom fields)
+  const [contactFields, setContactFields] = useState<
+    { key: string; label: string; token: string; is_custom: boolean }[]
+  >([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchApi<{ key: string; label: string; token: string; is_custom: boolean }[]>("/prospects/fields")
+      .then((fields) => {
+        if (!cancelled && Array.isArray(fields)) {
+          setContactFields(fields);
+        }
+      })
+      .catch(() => {
+        // Non-blocking: fallback to core variables if contacts endpoint is unavailable
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   // When a pendingDiff appears, auto-scroll smoothly to the prompt workspace
   useEffect(() => {
     if (pendingDiff && promptWorkspaceRef.current) {
@@ -1204,6 +1225,38 @@ export function Step6PromptInstructions({
                 </>
               )}
             </div>
+
+            {contactFields.length > 0 && (
+              <div className="pt-1.5 border-t border-[var(--color-border)]/60 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-bold text-[var(--color-muted)] uppercase tracking-wider">
+                    Contact Fields (from Contacts):
+                  </span>
+                  <span className="text-[10px] text-[var(--color-muted)]">
+                    Missing values on a contact are automatically ignored
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {contactFields.map((cf) => (
+                    <button
+                      key={cf.token}
+                      type="button"
+                      onClick={() => insertVariableIntoGreeting(cf.token)}
+                      title={`Insert ${cf.token} from contact record`}
+                      className="px-2 py-1 text-[11px] font-mono bg-[var(--color-surface-muted)] hover:bg-[var(--color-primary)]/10 text-[var(--color-heading)] hover:text-[var(--color-primary)] border border-[var(--color-border)] hover:border-[var(--color-primary)]/40 rounded-[var(--radius-main,0.25rem)] transition-all cursor-pointer shadow-2xs flex items-center gap-1 group"
+                    >
+                      <Plus className="w-2.5 h-2.5 text-[var(--color-primary)]" />
+                      <span>{cf.label}</span>
+                      {cf.is_custom && (
+                        <span className="text-[9px] px-1 rounded bg-[var(--color-primary)]/10 text-[var(--color-primary)] font-sans">
+                          Custom
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Caller Experience Preview Card with Dynamic Variable Resolution */}

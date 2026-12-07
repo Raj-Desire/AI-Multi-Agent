@@ -314,7 +314,25 @@ class CampaignDialerEngine:
     # Process Single Campaign
     # Returns (is_actively_calling: bool, delay_until_next_attempt: Optional[float])
     # -------------------------------------------------------------
+    async def _still_active(self, campaign: Campaign) -> bool:
+        """Re-reads the campaign status from the database. Returns False (and syncs the local copy) as soon as the
+        campaign is stopped, paused, completed or deleted, so no further call is placed from a stale snapshot."""
+        fresh = await self.campaign_repo.get_fresh_status(campaign.organization_id, campaign.id)
+        if fresh in ("running", "scheduled"):
+            return True
+        if fresh is not None:
+            try:
+                campaign.status = CampaignStatus(fresh)
+            except Exception:
+                pass
+        logger.info(f"[CampaignDialer] Campaign {campaign.id} is '{fresh}': not dialing.")
+        return False
+
     async def process_campaign(self, campaign: Campaign) -> Tuple[bool, Optional[float]]:
+        # Never act on a stale snapshot: a Stop/Pause must win over whatever this tick loaded earlier
+        if not await self._still_active(campaign):
+            return False, None
+
         # 0. The campaign's end date: after it (or after the last allowed calling window) no call is ever placed again
         if campaign.status in (CampaignStatus.RUNNING, CampaignStatus.SCHEDULED):
             ended, ended_reason = self.schedule_has_ended(campaign)
@@ -563,6 +581,10 @@ class CampaignDialerEngine:
                 )
                 return
 
+            # 2c. Last check before dialing: the campaign may have been stopped/paused while this tick was running
+            if not await self._still_active(campaign):
+                return
+
             # 3. Transition member to CALLING and increment attempt counter
             member.status = CampaignMemberStatus.CALLING
             member.live_phase = "dialing"
@@ -588,8 +610,10 @@ class CampaignDialerEngine:
             )
 
             # Update Campaign last_dispatched_at timestamp
+            # Only touch the timestamp, and never write a stale status back over a Stop/Pause
             campaign.last_dispatched_at = now
-            await self.campaign_repo.save(campaign)
+            if await self._still_active(campaign):
+                await self.campaign_repo.save(campaign)
 
             # 4. Initiate Call via Existing Call Engine
             ctx = TenantContext(

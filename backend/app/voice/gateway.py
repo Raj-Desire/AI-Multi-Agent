@@ -982,8 +982,16 @@ async def run_voice_stream(websocket: WebSocket, provider: TelephonyProvider):
                                 await deepgram_client.inject_agent_message(norm_bc, behavior="queue")
                                 last_backchannel_time = now
 
-                # 2. Silence Timeout Check (Starts ONLY after agent audio finishes playing)
-                if not is_concluding_call:
+                # 2. Silence Timeout Check (Starts ONLY after agent audio finishes playing and not while thinking/running tools)
+                agent_busy = bool(
+                    deepgram_client
+                    and (
+                        getattr(deepgram_client, "is_agent_thinking", False)
+                        or getattr(deepgram_client, "is_speaking", False)
+                        or getattr(deepgram_client, "is_tool_running", False)
+                    )
+                )
+                if not is_concluding_call and not agent_busy:
                     action = silence_action(
                         now, last_user_speech_time, last_agent_speech_done_time, is_user_speaking,
                         user_speech_start_time, has_reprompted_silence, reprompt_injected_at,
@@ -1132,9 +1140,10 @@ async def run_voice_stream(websocket: WebSocket, provider: TelephonyProvider):
                             member_phone = getattr(member, "phone_number", "") or ""
                     except Exception as p_err:
                         logger.debug(f"[VoiceGateway] Notice fetching prospect details for greeting: {p_err}")
-                # The contact's own record is read only for an agent set to speak names (any call that has a contact)
+                # Fetch the contact's own record whenever a prospect_id is associated with this call
+                # so both name and custom/standard contact fields are available for greeting/prompt placeholders.
                 contact_record = None
-                if speak_name is True and p_id and org_id:
+                if p_id and org_id:
                     try:
                         from app.repositories.prospect_repository import ProspectRepository
                         contact_record = await ProspectRepository().get_by_id(org_id, p_id)
@@ -1142,8 +1151,24 @@ async def run_voice_stream(websocket: WebSocket, provider: TelephonyProvider):
                         logger.debug(f"[VoiceGateway] Notice fetching contact for greeting: {p_err}")
                 from app.agents.contact_name import contact_name_for_call
                 spoken_name = contact_name_for_call(speak_name, contact_record, member_name, is_campaign=bool(c_id))
-                if member_name or member_phone or spoken_name:
-                    prospect_data = {"name": spoken_name, "phone": member_phone}
+                if member_name or member_phone or spoken_name or contact_record is not None:
+                    prospect_data = {
+                        "name": spoken_name,
+                        "phone": member_phone or (getattr(contact_record, "phone_number", "") if contact_record else ""),
+                    }
+                    if contact_record is not None:
+                        for std_field in (
+                            "first_name", "last_name", "full_name", "email", "phone_number",
+                            "company", "job_title", "industry", "website", "group_name", "notes",
+                        ):
+                            val = getattr(contact_record, std_field, None)
+                            if val is not None and str(val).strip():
+                                prospect_data[std_field] = str(val).strip()
+                        cf = getattr(contact_record, "custom_fields", None)
+                        if isinstance(cf, dict):
+                            for k, v in cf.items():
+                                if v is not None and str(v).strip():
+                                    prospect_data[str(k)] = str(v).strip()
 
                 # Call-back tracking: starts with the agent's timezone and a 30-minute default for "call me later", then
                 # switches to the campaign's own timezone and retry delay without delaying the greeting.
@@ -1381,6 +1406,19 @@ async def run_voice_stream(websocket: WebSocket, provider: TelephonyProvider):
                 )
                 if session:
                     session.voice_engine = engine_of(deepgram_client)
+
+                # Pre-seed contact birthdate into numerology_state so Birthdate-Aware agents
+                # can calculate immediately upon caller confirmation without re-asking.
+                if prospect_data and hasattr(deepgram_client, "_numerology_state"):
+                    contact_dob = (
+                        prospect_data.get("birthdate")
+                        or prospect_data.get("birth_date")
+                        or prospect_data.get("dob")
+                        or prospect_data.get("date_of_birth")
+                    )
+                    if contact_dob and str(contact_dob).strip():
+                        deepgram_client._numerology_state["confirmed_dob"] = str(contact_dob).strip()
+                        deepgram_client._numerology_state["dob_status"] = "confirm"
 
                 # Initialize unified HandoffController if orchestrator is present and Think Proxy is NOT active
                 if orchestrator and not use_think_proxy:

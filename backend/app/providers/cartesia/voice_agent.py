@@ -47,6 +47,9 @@ class CartesiaVoiceAgentClient:
         self.is_ready: bool = False
         self.session_id: Optional[str] = None
         self.numerology_state: Dict[str, Any] = {}
+        self._numerology_state = self.numerology_state
+        self.is_tool_running: bool = False
+        self.is_agent_thinking: bool = False
         self._ws: Any = None
         self._recv_task: Optional[asyncio.Task] = None
         self._closed: bool = False

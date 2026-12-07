@@ -71,6 +71,138 @@ async def list_prospects(
     return ApiResponse.ok(res)
 
 
+@router.get("/fields", response_model=ApiResponse[List[Dict[str, Any]]], dependencies=[Depends(require_scope("contacts"))])
+async def list_prospect_fields(
+    ctx: TenantContext = Depends(get_tenant_context),
+    service: ProspectService = Depends(get_prospect_service),
+):
+    """
+    Returns standard and custom contact fields available for dynamic greeting/prompt placeholders.
+    """
+    standard_fields = [
+        {"key": "first_name", "label": "First Name", "token": "{{first_name}}", "is_custom": False},
+        {"key": "last_name", "label": "Last Name", "token": "{{last_name}}", "is_custom": False},
+        {"key": "full_name", "label": "Full Name", "token": "{{full_name}}", "is_custom": False},
+        {"key": "email", "label": "Email", "token": "{{email}}", "is_custom": False},
+        {"key": "phone_number", "label": "Phone Number", "token": "{{phone_number}}", "is_custom": False},
+        {"key": "company", "label": "Company", "token": "{{company}}", "is_custom": False},
+        {"key": "job_title", "label": "Job Title", "token": "{{job_title}}", "is_custom": False},
+        {"key": "industry", "label": "Industry", "token": "{{industry}}", "is_custom": False},
+        {"key": "website", "label": "Website", "token": "{{website}}", "is_custom": False},
+        {"key": "group_name", "label": "Group", "token": "{{group_name}}", "is_custom": False},
+        {"key": "notes", "label": "Notes", "token": "{{notes}}", "is_custom": False},
+    ]
+    standard_keys = {f["key"] for f in standard_fields}
+    custom_keys: Dict[str, str] = {}
+    try:
+        res = await service.list_prospects(ctx=ctx, page=1, page_size=500)
+        for p in getattr(res, "items", []) or []:
+            cf = getattr(p, "custom_fields", None) or {}
+            if isinstance(cf, dict):
+                for raw_key in cf.keys():
+                    norm_key = str(raw_key).strip().lower().replace(" ", "_")
+                    if norm_key and norm_key not in standard_keys and norm_key not in custom_keys:
+                        label = str(raw_key).strip().replace("_", " ").title()
+                        custom_keys[norm_key] = label
+    except Exception:
+        pass
+
+    custom_fields = [
+        {"key": k, "label": lbl, "token": f"{{{{{k}}}}}", "is_custom": True}
+        for k, lbl in sorted(custom_keys.items(), key=lambda x: x[1].lower())
+    ]
+    # Also include org-defined custom columns even if no contact has a value yet
+    org_cfg = _load_org_columns_config(ctx.organization_id)
+    existing_custom_keys = {f["key"] for f in custom_fields}
+    for col in org_cfg.get("custom_columns", []):
+        ck = str(col.get("key", "")).strip().lower().replace(" ", "_")
+        if ck and ck not in standard_keys and ck not in existing_custom_keys:
+            custom_fields.append({
+                "key": ck,
+                "label": col.get("label") or ck.replace("_", " ").title(),
+                "token": f"{{{{{ck}}}}}",
+                "is_custom": True,
+            })
+            existing_custom_keys.add(ck)
+
+    return ApiResponse.ok(standard_fields + custom_fields)
+
+
+def _org_columns_config_path():
+    import os
+    base_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+    data_dir = os.path.join(base_dir, "data")
+    os.makedirs(data_dir, exist_ok=True)
+    return os.path.join(data_dir, "org_contact_columns.json")
+
+
+def _load_org_columns_config(org_id: str) -> Dict[str, Any]:
+    import json
+    import os
+    path = _org_columns_config_path()
+    if not os.path.exists(path):
+        return {"custom_columns": [], "visible_columns": None}
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            all_cfg = json.load(f)
+        return all_cfg.get(org_id, {"custom_columns": [], "visible_columns": None})
+    except Exception:
+        return {"custom_columns": [], "visible_columns": None}
+
+
+def _save_org_columns_config(org_id: str, cfg: Dict[str, Any]) -> None:
+    import json
+    import os
+    path = _org_columns_config_path()
+    all_cfg: Dict[str, Any] = {}
+    if os.path.exists(path):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                all_cfg = json.load(f)
+        except Exception:
+            all_cfg = {}
+    all_cfg[org_id] = cfg
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(all_cfg, f, indent=2)
+
+
+@router.get("/columns/config", response_model=ApiResponse[Dict[str, Any]], dependencies=[Depends(require_scope("contacts"))])
+async def get_org_columns_config(ctx: TenantContext = Depends(get_tenant_context)):
+    """Returns organization-wide custom contact columns and visible dashboard columns."""
+    return ApiResponse.ok(_load_org_columns_config(ctx.organization_id))
+
+
+@router.put("/columns/config", response_model=ApiResponse[Dict[str, Any]], dependencies=[Depends(require_scope("contacts"))])
+async def update_org_columns_config(
+    payload: Dict[str, Any],
+    ctx: TenantContext = Depends(get_tenant_context),
+):
+    """Saves organization-wide custom contact columns and visible dashboard columns."""
+    custom_cols = payload.get("custom_columns") or []
+    normalized_custom = []
+    seen = set()
+    for col in custom_cols:
+        if not isinstance(col, dict):
+            continue
+        raw_key = str(col.get("key") or col.get("label") or "").strip().lower().replace(" ", "_")
+        if not raw_key or raw_key in seen:
+            continue
+        seen.add(raw_key)
+        label = str(col.get("label") or raw_key.replace("_", " ").title()).strip()
+        normalized_custom.append({"key": raw_key, "label": label})
+
+    visible_cols = payload.get("visible_columns")
+    if visible_cols is not None and not isinstance(visible_cols, list):
+        visible_cols = None
+
+    cfg = {
+        "custom_columns": normalized_custom,
+        "visible_columns": visible_cols,
+    }
+    _save_org_columns_config(ctx.organization_id, cfg)
+    return ApiResponse.ok(cfg)
+
+
 @router.get("/groups", response_model=ApiResponse[DistinctGroupsResponse])
 async def list_distinct_groups(
     ctx: TenantContext = Depends(get_tenant_context),

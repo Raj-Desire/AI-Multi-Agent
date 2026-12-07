@@ -81,6 +81,8 @@ class DeepgramVoiceAgentClient:
         self._knowledge_scope: Optional[Dict[str, Any]] = None
         self._function_tasks: set = set()
         self._numerology_state: Dict[str, Any] = {}
+        self.is_tool_running: bool = False
+        self.is_agent_thinking: bool = False
 
     @property
     def numerology_state(self) -> Dict[str, Any]:
@@ -350,28 +352,32 @@ class DeepgramVoiceAgentClient:
     async def _handle_function_call_request(self, data: Dict[str, Any]):
         """Answers client-side function calls with a FunctionCallResponse. A reply is ALWAYS sent, even when the function
         fails: the voice engine waits for it, and without one the caller hears nothing for the rest of the call."""
-        for fn in data.get("functions") or []:
-            if not fn.get("client_side", True):
-                continue
-            name = fn.get("name")
-            call_id = fn.get("id")
-            content = await answer_function_call(
-                name, fn.get("arguments"),
-                state=self._numerology_state,
-                knowledge_runner=self._run_knowledge_search,
-            )
-            if not self._ws or not self._is_connected:
-                logger.error(f"[VoiceEngine] Function '{name}' finished but the voice engine connection is gone.")
-                return
-            try:
-                await self._ws.send(json.dumps({
-                    "type": "FunctionCallResponse",
-                    "id": call_id,
-                    "name": name,
-                    "content": content,
-                }))
-            except Exception as e:
-                logger.error(f"Error sending FunctionCallResponse: {e}")
+        self.is_tool_running = True
+        try:
+            for fn in data.get("functions") or []:
+                if not fn.get("client_side", True):
+                    continue
+                name = fn.get("name")
+                call_id = fn.get("id")
+                content = await answer_function_call(
+                    name, fn.get("arguments"),
+                    state=self._numerology_state,
+                    knowledge_runner=self._run_knowledge_search,
+                )
+                if not self._ws or not self._is_connected:
+                    logger.error(f"[VoiceEngine] Function '{name}' finished but the voice engine connection is gone.")
+                    return
+                try:
+                    await self._ws.send(json.dumps({
+                        "type": "FunctionCallResponse",
+                        "id": call_id,
+                        "name": name,
+                        "content": content,
+                    }))
+                except Exception as e:
+                    logger.error(f"Error sending FunctionCallResponse: {e}")
+        finally:
+            self.is_tool_running = False
 
     async def _run_knowledge_search(self, raw_arguments: Any) -> str:
         return await run_knowledge_search(self._knowledge_scope, raw_arguments)

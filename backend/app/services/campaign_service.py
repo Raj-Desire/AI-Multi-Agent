@@ -790,7 +790,10 @@ class CampaignService:
         if call_count_with_duration > 0:
             stats.avg_duration_seconds = int(total_duration / call_count_with_duration)
 
-        # Update Campaign record
+        # Update Campaign record (refresh the stored status first so a Stop/Pause is never overwritten)
+        _cur = await self.campaign_repo.get_by_id("global", campaign_id)
+        if _cur:
+            await self.campaign_repo.get_fresh_status(_cur.organization_id, campaign_id)
         campaign = await self.campaign_repo.get_by_id("global", campaign_id)
         if campaign:
             campaign.stats = stats

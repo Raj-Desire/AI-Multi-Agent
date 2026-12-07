@@ -1,0 +1,21 @@
+{
+  "org_platform_root": {
+    "custom_columns": [
+      {
+        "key": "date_of_birth",
+        "label": "Date Of Birth"
+      }
+    ],
+    "visible_columns": [
+      "select",
+      "contact",
+      "phone",
+      "email",
+      "tags",
+      "status",
+      "calls",
+      "actions",
+      "date_of_birth"
+    ]
+  }
+}
