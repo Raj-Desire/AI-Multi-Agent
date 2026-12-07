@@ -26,6 +26,7 @@ import { Modal } from "./ui/Modal";
 import { PageHeader } from "./ui/PageHeader";
 import { StatusIndicator } from "./ui/StatusIndicator";
 import { Tabs } from "./ui/Tabs";
+import { isActiveAgent } from "../utils/agentFilters";
 
 type Message = { text: string; type: "success" | "danger" };
 
@@ -83,7 +84,13 @@ export function PlivoSettingsForm() {
         ]);
         if (cancelled) return;
         applyConfig(cfg);
-        if (available) setAgents(available);
+        if (available) {
+          setAgents({
+            ...available,
+            my_agents: (available.my_agents || []).filter(isActiveAgent),
+            default_agents: (available.default_agents || []).filter(isActiveAgent),
+          });
+        }
       } catch (e: any) {
         if (!cancelled) setMessage({ text: e.message || "Could not load telephony settings.", type: "danger" });
       } finally {

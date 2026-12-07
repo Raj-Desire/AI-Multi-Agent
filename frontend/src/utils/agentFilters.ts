@@ -14,3 +14,14 @@ export function isDialableCustomAgent(agent: any): boolean {
 
   return true;
 }
+
+/**
+ * True for an agent that is live: not a draft, inactive or archived. Used wherever an agent is picked
+ * (Orchestrator specialists, campaigns) so unfinished or switched-off agents never show up as choices.
+ */
+export function isActiveAgent(agent: any): boolean {
+  if (!agent) return false;
+  const status = String(agent.status || "").toLowerCase();
+  if (status && status !== "active") return false;
+  return agent.is_draft !== true && agent.is_active !== false;
+}

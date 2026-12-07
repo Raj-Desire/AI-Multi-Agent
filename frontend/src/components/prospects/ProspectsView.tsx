@@ -45,7 +45,7 @@ const STATUS_FILTERS: { value: string; label: string }[] = [
   { value: "New", label: "New" },
   { value: "Contacted", label: "Contacted" },
   { value: "Connected", label: "Connected" },
-  { value: "Interested", label: "Interested (Qualified / Converted)" },
+  { value: "Interested", label: "Interested" },
   { value: "Qualified", label: "Qualified" },
   { value: "Converted", label: "Converted" },
   { value: "Callback Requested", label: "Callback Requested" },
@@ -852,13 +852,6 @@ export function ProspectsView() {
                 Change Status
               </Button>
               <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setShowBulkTagModal(true)}
-              >
-                Manage Tags
-              </Button>
-              <Button
                 variant="danger"
                 size="sm"
                 onClick={() => setShowBulkDeleteModal(true)}
@@ -1022,48 +1015,6 @@ export function ProspectsView() {
             </Button>
             <Button variant="primary" size="sm" isLoading={isBulkUpdatingStatus} disabled={isBulkUpdatingStatus} onClick={handleExecuteBulkStatus}>
               Apply Status
-            </Button>
-          </div>
-        </div>
-      </Modal>
-
-      {/* Bulk Tag Modal */}
-      <Modal
-        isOpen={showBulkTagModal}
-        onClose={() => {
-          if (isBulkUpdatingTags) return;
-          setShowBulkTagModal(false);
-        }}
-        title="Bulk Manage Tags"
-        maxWidth="sm"
-      >
-        <div className="space-y-3 text-xs text-left">
-          <p className="text-[var(--color-muted)]">
-            Add or remove tags for <strong>{selectedIds.length}</strong> selected contacts:
-          </p>
-          <div className="flex items-center gap-2">
-            <select
-              value={bulkTagAction}
-              onChange={(e) => setBulkTagAction(e.target.value as "add" | "remove")}
-              className="px-2.5 py-1.5 rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface)] text-xs"
-            >
-              <option value="add">Add Tags</option>
-              <option value="remove">Remove Tags</option>
-            </select>
-            <input
-              type="text"
-              placeholder="e.g. campaign_q3, priority"
-              value={bulkTagText}
-              onChange={(e) => setBulkTagText(e.target.value)}
-              className="flex-1 px-2.5 py-1.5 rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface)] text-xs"
-            />
-          </div>
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--color-border)]">
-            <Button variant="ghost" size="sm" disabled={isBulkUpdatingTags} onClick={() => setShowBulkTagModal(false)}>
-              Cancel
-            </Button>
-            <Button variant="primary" size="sm" isLoading={isBulkUpdatingTags} disabled={isBulkUpdatingTags} onClick={handleExecuteBulkTags}>
-              Apply Tags
             </Button>
           </div>
         </div>

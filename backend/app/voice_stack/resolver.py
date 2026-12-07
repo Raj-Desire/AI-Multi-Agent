@@ -111,6 +111,7 @@ class VoiceCredentialResolver:
             billed_to="org_own_key",
             custom_pipeline_allowed=creds.voice_engine == "custom",
             voice_engine=creds.voice_engine,
+            credit_priority=getattr(creds, "credit_priority", "credits_first"),
             **_llm_fields(creds),
         )
 
