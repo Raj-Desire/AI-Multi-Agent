@@ -105,7 +105,7 @@ export function DashboardView({ onNavigateSettings }: { onNavigateSettings: () =
           setSelectedFromNumber(numbers[0]);
         }
       } else if (numbersList && numbersList.length > 0) {
-        setSelectedFromNumber(numbers[0].number);
+        setSelectedFromNumber(numbersList[0].number);
       }
 
       if (twCfg && twCfg.account_sid) {
