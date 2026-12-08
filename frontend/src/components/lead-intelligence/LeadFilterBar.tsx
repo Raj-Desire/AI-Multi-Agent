@@ -9,6 +9,8 @@ import {
   FileSpreadsheet
 } from "lucide-react";
 import { Button } from "../ui/Button";
+import { useAuth } from "../../context/AuthContext";
+import { hasPermission } from "../../utils/permissions";
 
 export interface UserFilterOption {
   user_id: string;
@@ -59,6 +61,8 @@ export function LeadFilterBar({
   onOpenExecutiveReport,
   onOpenRuleEditor,
 }: LeadFilterBarProps) {
+  const { user, isAdmin } = useAuth();
+  const canExport = hasPermission(user, "lead_intelligence", "export");
 
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [localSearch, setLocalSearch] = useState(filters.search);
@@ -194,7 +198,7 @@ export function LeadFilterBar({
       <div className="flex items-center justify-end gap-2 overflow-x-auto pb-1 scrollbar-thin">
         {/* Action Controls: Qualification Rules, Executive Summary Report, Export CSV */}
         <div className="shrink-0 flex items-center gap-2">
-          {onOpenRuleEditor && (
+          {onOpenRuleEditor && isAdmin && (
             <Button
               variant="outline"
               size="sm"
@@ -206,7 +210,7 @@ export function LeadFilterBar({
             </Button>
           )}
 
-          {onOpenExecutiveReport && (
+          {onOpenExecutiveReport && canExport && (
             <Button
               variant="outline"
               size="sm"
@@ -222,7 +226,8 @@ export function LeadFilterBar({
             variant="outline"
             size="sm"
             onClick={onExportCsv}
-            disabled={isExporting}
+            disabled={isExporting || !canExport}
+            title={canExport ? undefined : "Export is not enabled for your account"}
             leftIcon={<Download className="w-3.5 h-3.5" />}
             className="cursor-pointer font-medium"
           >

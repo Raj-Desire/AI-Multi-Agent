@@ -3,6 +3,7 @@ import { fetchApi } from "../api-client";
 import { useVoiceCatalogNames } from "./agent-creator/useVoiceLabel";
 import { POPULAR_SONIC_VOICES } from "./agent-creator/constants";
 import { AgentConfig, AvailableAgentsResponse, TwilioConfig, VoiceTelemetryEvent, ConversationTurnMessage } from "../types";
+import { hasPermission } from "../utils/permissions";
 import { useAuth } from "../context/AuthContext";
 import {
   Bot,
@@ -707,7 +708,7 @@ export function AgentManagementView({ onNavigateToDialer, onEditorDirtyChange }:
             </button>
 
             {/* Action 4: Edit in Studio */}
-            {isAdmin && (
+            {hasPermission(user, "agents", "update") && (
               <button
                 type="button"
                 onClick={() => openStudioWithTransition(a, `Opening ${a.name}...`)}
@@ -720,7 +721,7 @@ export function AgentManagementView({ onNavigateToDialer, onEditorDirtyChange }:
             )}
 
             {/* Action 5: Power Toggle */}
-            {isAdmin && (
+            {hasPermission(user, "agents", "update") && (
               <button
                 type="button"
                 onClick={() => handleToggleStatus(a)}
@@ -743,7 +744,7 @@ export function AgentManagementView({ onNavigateToDialer, onEditorDirtyChange }:
             )}
 
             {/* Action 6: Duplicate */}
-            {isAdmin && (
+            {hasPermission(user, "agents", "create") && (
               <button
                 type="button"
                 onClick={() => handleDuplicate(a)}
@@ -756,7 +757,7 @@ export function AgentManagementView({ onNavigateToDialer, onEditorDirtyChange }:
             )}
 
             {/* Action 7: Delete */}
-            {isAdmin && (
+            {hasPermission(user, "agents", "delete") && (
               <button
                 type="button"
                 onClick={() => setAgentToDelete(a)}
@@ -862,7 +863,7 @@ export function AgentManagementView({ onNavigateToDialer, onEditorDirtyChange }:
           >
             <Radio className="w-3.5 h-3.5" />
           </button>
-          {isAdmin && (
+          {hasPermission(user, "agents", "create") && (
             <button
               type="button"
               onClick={() => setTemplateToUse(a)}
@@ -1001,7 +1002,7 @@ export function AgentManagementView({ onNavigateToDialer, onEditorDirtyChange }:
           >
             Sync
           </Button>
-          {isAdmin && (
+          {hasPermission(user, "agents", "create") && (
             <Button
               variant="primary"
               size="md"

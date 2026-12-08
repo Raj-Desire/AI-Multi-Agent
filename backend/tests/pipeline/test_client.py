@@ -1585,3 +1585,105 @@ async def test_model_failure_after_a_sentence_still_speaks_it_and_adds_no_apolog
     await caller_says(client, "પ્રશ્ન")
     await settle(client)
     assert tts.spoken[0] == "પહેલું વાક્ય." and tts.spoken[-1] == APOLOGY   # spoken in order: what was written, then the apology
+
+
+# ---------------- cost: lines said again are replayed from memory, not paid for again ----------------
+from app.providers.pipeline import tts_cache  # noqa: E402
+from app.providers.pipeline.tts_cache import CachedTTS  # noqa: E402
+
+REPEAT = "ઠીક છે, હું સમજી ગયો."
+
+
+async def _own_voice_client(monkeypatch, inner, *, speak_type="cartesia", llm=None):
+    """A client that builds its own voice (so the line cache is applied), with the voice class replaced by `inner`."""
+    tts_cache.reset_shared_cache()
+    monkeypatch.setattr(pc, "StreamingTTS", lambda *a, **k: inner)
+    monkeypatch.setattr(pc, "DeepgramStreamingTTS", lambda *a, **k: inner)
+    rec, clock = Recorder(), FakeClock()
+    client = PipelineVoiceClient(profile=profile(), stt=FakeSTT(), llm=llm or FakeLLM(), clock=clock,
+                                 sleep=FakeSleep(), playback_sleep=PlaybackSleep(clock), **rec.cbs())
+    assert await client.connect_and_configure(settings(speak_type=speak_type))
+    await settle(client)
+    return client, rec
+
+
+@pytest.mark.asyncio
+async def test_a_line_said_twice_is_made_once_and_heard_twice(monkeypatch):
+    inner = SizedTTS({})
+    client, rec = await _own_voice_client(monkeypatch, inner, llm=FakeLLM([TextDelta(REPEAT)], [TextDelta(REPEAT)]))
+    await caller_says(client, "પ્રશ્ન એક")
+    await settle(client)
+    await caller_says(client, "પ્રશ્ન બે")
+    await settle(client)
+    assert inner.spoken == [REPEAT]                                   # the voice service was asked once
+    assert rec.count("audio") == 20                                   # and the caller heard the line twice
+    assert client._history[-1] == {"role": "assistant", "content": REPEAT}
+    assert client._tts.hits == 1 and client._tts.chars_saved == len(REPEAT)
+
+
+@pytest.mark.asyncio
+async def test_the_cache_applies_to_the_other_voice_type_too(monkeypatch):
+    inner = SizedTTS({})
+    client, rec = await _own_voice_client(monkeypatch, inner, speak_type="deepgram")
+    assert isinstance(client._tts, CachedTTS)
+
+
+@pytest.mark.asyncio
+async def test_lines_with_numbers_are_still_asked_for_every_time(monkeypatch):
+    inner = SizedTTS({})
+    said = "તમારી જન્મતારીખ ૨૯ જૂન ઓગણીસો પિસ્તાલીસ છે, બરાબર?"
+    client, rec = await _own_voice_client(monkeypatch, inner, llm=FakeLLM([TextDelta(said)], [TextDelta(said)]))
+    await caller_says(client, "પ્રશ્ન એક")
+    await settle(client)
+    await caller_says(client, "પ્રશ્ન બે")
+    await settle(client)
+    assert len(inner.spoken) == 4 and client._tts.hits == 0             # two pieces each time (split at the comma), none replayed
+    assert inner.spoken[0] == inner.spoken[2] and "૨૯" in inner.spoken[0]
+
+
+@pytest.mark.asyncio
+async def test_the_line_cache_can_be_switched_off_for_the_client(monkeypatch):
+    monkeypatch.setenv("TTS_LINE_CACHE", "0")
+    inner = SizedTTS({})
+    client, rec = await _own_voice_client(monkeypatch, inner, llm=FakeLLM([TextDelta(REPEAT)], [TextDelta(REPEAT)]))
+    assert client._tts is inner
+    await caller_says(client, "પ્રશ્ન એક")
+    await settle(client)
+    await caller_says(client, "પ્રશ્ન બે")
+    await settle(client)
+    assert inner.spoken == [REPEAT, REPEAT]
+
+
+@pytest.mark.asyncio
+async def test_the_call_log_says_how_many_characters_were_saved(monkeypatch, caplog):
+    import logging
+    caplog.set_level(logging.INFO)
+    inner = SizedTTS({})
+    client, rec = await _own_voice_client(monkeypatch, inner, llm=FakeLLM([TextDelta(REPEAT)], [TextDelta(REPEAT)]))
+    await caller_says(client, "પ્રશ્ન એક")
+    await settle(client)
+    await caller_says(client, "પ્રશ્ન બે")
+    await settle(client)
+    await client.close()
+    assert f"repeated lines reused: 1 ({len(REPEAT)} characters" in caplog.text
+    assert no_vendor(caplog.text)
+
+
+# ---------------- the caller's latest words are stored per final turn for the date logic ----------------
+@pytest.mark.asyncio
+async def test_caller_text_is_stored_before_the_model_runs_and_refreshed_each_turn():
+    seen = []
+
+    class SpyLLM(FakeLLM):
+        def stream(self, *a, **k):
+            seen.append(client._numerology_state.get("last_caller_text"))
+            return super().stream(*a, **k)
+
+    llm = SpyLLM([TextDelta("ઠીક.")])
+    client, rec, _ = await make(llm=llm, s=numerology_settings())
+    await caller_says(client, "ના.")
+    await settle(client)
+    assert seen and seen[0] == "ના."
+    await caller_says(client, "હા")
+    await settle(client)
+    assert client._numerology_state["last_caller_text"] == "હા"

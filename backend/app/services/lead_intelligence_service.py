@@ -398,9 +398,36 @@ class LeadIntelligenceService:
         from app.core.cache_events import register_listener
         register_listener(self._on_data_changed)
 
+    async def _own_calls_only(self, ctx: TenantContext, calls: List[Call]) -> List[Call]:
+        """Calls placed by the restricted user (stored as their id, or as the email older calls kept)."""
+        if not getattr(ctx, "restrict_calls_to_user", None):
+            return calls
+        from app.services.user_names import org_user_directory
+        from app.core.display_name import canonical_user_id
+        id_by_key, _ = await org_user_directory(ctx.organization_id)
+        me = canonical_user_id(getattr(ctx, "restrict_calls_to_user", None), id_by_key)
+        return [c for c in calls if canonical_user_id(c.user_id, id_by_key) == me]
+
+    async def _get_all_org_data(self, ctx: TenantContext, force_refresh: bool = False):
+        calls, prospects, campaigns = await self._get_all_org_data_raw(ctx, force_refresh)
+        if not getattr(ctx, "restrict_calls_to_user", None):
+            return calls, prospects, campaigns
+        calls = await self._own_calls_only(ctx, calls)
+        # Only the contacts and campaigns this user has actually called stay visible
+        pids = {c.prospect_id for c in calls if c.prospect_id}
+        cids = {c.campaign_id for c in calls if c.campaign_id}
+        return (
+            calls,
+            {k: v for k, v in prospects.items() if k in pids or getattr(v, "id", None) in pids},
+            {k: v for k, v in campaigns.items() if k in cids},
+        )
+
     async def _all_ai_calls(self, ctx: TenantContext) -> List[Call]:
+        return await self._own_calls_only(ctx, await self._all_ai_calls_raw(ctx))
+
+    async def _all_ai_calls_raw(self, ctx: TenantContext) -> List[Call]:
         """Every AI call of the tenant, including unscored ones (the cache is filled by _get_all_org_data)."""
-        await self._get_all_org_data(ctx)
+        await self._get_all_org_data_raw(ctx)
         return (self._org_data_cache.get(ctx.organization_id) or {}).get("all_calls") or []
 
     async def _appointments_by_call(self, org_id: str) -> Dict[str, Any]:
@@ -435,7 +462,7 @@ class LeadIntelligenceService:
             if entry:
                 entry["stale"] = True
 
-    async def _get_all_org_data(
+    async def _get_all_org_data_raw(
         self,
         ctx: TenantContext,
         force_refresh: bool = False
@@ -1649,6 +1676,12 @@ class LeadIntelligenceService:
             else:
                 from fastapi import HTTPException
                 raise HTTPException(status_code=404, detail="Lead / Prospect not found.")
+
+        if getattr(ctx, "restrict_calls_to_user", None) and not any(
+            c.prospect_id == prospect.id or c.to_number == prospect.phone_number for c in calls
+        ):
+            from fastapi import HTTPException
+            raise HTTPException(status_code=403, detail="Permission denied: you can only open leads from your own calls.")
 
         # 2. Gather All Calls for this Prospect
         prospect_calls: List[Call] = []

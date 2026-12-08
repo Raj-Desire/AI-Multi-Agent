@@ -358,7 +358,8 @@ class CampaignService:
         page: int = 1,
         page_size: int = 25,
         sort_by: str = "created_at",
-        sort_order: str = "desc"
+        sort_order: str = "desc",
+        owner_ids: Optional[set] = None,
     ) -> Tuple[List[Campaign], int]:
         return await self.campaign_repo.list_by_org(
             organization_id=ctx.organization_id,
@@ -367,7 +368,8 @@ class CampaignService:
             page=page,
             page_size=page_size,
             sort_by=sort_by,
-            sort_order=sort_order
+            sort_order=sort_order,
+            owner_ids=owner_ids,
         )
 
     async def update_campaign(

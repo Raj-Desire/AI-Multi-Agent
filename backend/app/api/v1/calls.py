@@ -1,6 +1,7 @@
 from typing import List, Optional, Dict, Any
 from fastapi import APIRouter, Depends, Request, Query
-from app.core.dependencies import TenantContext, get_tenant_context
+from app.core.permissions import require_permission, require_scope
+from app.core.dependencies import TenantContext, get_tenant_context, get_current_user
 from app.schemas.call import MakeCallRequest, CallResponse, slim_call_dict
 from app.schemas.common import ApiResponse
 from app.services.call_service import CallService
@@ -15,7 +16,7 @@ call_service = CallService(twilio_repo, call_repo)
 def get_call_service() -> CallService:
     return call_service
 
-@router.post("", response_model=ApiResponse[CallResponse])
+@router.post("", response_model=ApiResponse[CallResponse], dependencies=[Depends(require_permission("calls", "outbound"))])
 async def make_call(
     payload: MakeCallRequest,
     ctx: TenantContext = Depends(get_tenant_context),
@@ -29,6 +30,25 @@ async def make_call(
         agent_id=payload.agent_id
     )
     return ApiResponse.ok(CallResponse.model_validate(call))
+
+async def _own_campaign_ids(ctx: TenantContext, current_user: Dict[str, Any]) -> set:
+    """Ids of the campaigns this user created (their campaign calls count as their own calls)."""
+    from app.api.v1.campaigns import campaign_service
+    owner_ids = {current_user["id"], current_user.get("email")} - {None, ""}
+    items, _ = await campaign_service.list_campaigns(ctx, page=1, page_size=100000, owner_ids=owner_ids)
+    return {c.id for c in items}
+
+
+async def _assert_call_visible(call, ctx: TenantContext, current_user: Dict[str, Any]) -> None:
+    from fastapi import HTTPException
+    from app.core.permissions import get_scope
+    scope = get_scope(current_user, "calls")
+    if scope == "none":
+        raise HTTPException(status_code=403, detail="Permission denied: access to calls is disabled for your account.")
+    if scope == "own" and call.user_id != current_user["id"]:
+        if not (call.campaign_id and call.campaign_id in await _own_campaign_ids(ctx, current_user)):
+            raise HTTPException(status_code=403, detail="Permission denied: you can only access your own calls.")
+
 
 @router.get("/token", response_model=ApiResponse[dict])
 async def get_voice_token(
@@ -44,6 +64,7 @@ async def get_voice_token(
 async def get_call(
     call_id: str,
     ctx: TenantContext = Depends(get_tenant_context),
+    current_user: Dict[str, Any] = Depends(get_current_user),
     service: CallService = Depends(get_call_service)
 ):
     """Retrieves full call intelligence details including transcripts, summary, and telemetry."""
@@ -54,6 +75,7 @@ async def get_call(
     if call.organization_id != ctx.organization_id and ctx.role != "superadmin":
         from fastapi import HTTPException
         raise HTTPException(status_code=403, detail="Forbidden: You do not have access to this call record.")
+    await _assert_call_visible(call, ctx, current_user)
 
     # Auto-heal false "No Answer" if customer actually answered and spoke
     has_customer_speech = False
@@ -104,6 +126,7 @@ async def get_call(
 async def analyze_call(
     call_id: str,
     ctx: TenantContext = Depends(get_tenant_context),
+    current_user: Dict[str, Any] = Depends(get_current_user),
 ):
     """
     (Re)generates the conversation summary and lead intelligence for a call from its transcript.
@@ -115,6 +138,7 @@ async def analyze_call(
         raise HTTPException(status_code=404, detail="Call record not found.")
     if call.organization_id != ctx.organization_id and ctx.role != "superadmin":
         raise HTTPException(status_code=403, detail="Forbidden: You do not have access to this call record.")
+    await _assert_call_visible(call, ctx, current_user)
     if not call.transcript:
         raise HTTPException(status_code=400, detail="This call has no conversation transcript to summarize.")
 
@@ -157,6 +181,8 @@ async def list_calls(
     prospect_id: Optional[str] = None,
     full: bool = False,  # True returns transcripts, agent snapshots and analytics for every row (slow, large)
     ctx: TenantContext = Depends(get_tenant_context),
+    scope: str = Depends(require_scope("calls")),
+    current_user: Dict[str, Any] = Depends(get_current_user),
     service: CallService = Depends(get_call_service)
 ):
     """
@@ -169,6 +195,9 @@ async def list_calls(
     - `prospect_id`: filter by prospect
     """
     calls = await service.list_calls(ctx, call_type=type, light=not full)
+    if scope == "own":
+        mine = await _own_campaign_ids(ctx, current_user)
+        calls = [c for c in calls if c.user_id == current_user["id"] or (c.campaign_id and c.campaign_id in mine)]
     if campaign_id:
         calls = [c for c in calls if c.campaign_id == campaign_id]
     if prospect_id:

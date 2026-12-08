@@ -37,7 +37,7 @@ def get_prospect_service() -> ProspectService:
     return prospect_service
 
 
-@router.get("", response_model=ApiResponse[ProspectPaginationResponse], dependencies=[Depends(require_scope("contacts"))])
+@router.get("", response_model=ApiResponse[ProspectPaginationResponse], dependencies=[Depends(require_permission("contacts", "view"))])
 async def list_prospects(
     search: Optional[str] = Query(None, description="Search term for name, phone, email, company, notes"),
     status: Optional[str] = Query(None, description="Filter by status"),
@@ -71,7 +71,7 @@ async def list_prospects(
     return ApiResponse.ok(res)
 
 
-@router.get("/fields", response_model=ApiResponse[List[Dict[str, Any]]], dependencies=[Depends(require_scope("contacts"))])
+@router.get("/fields", response_model=ApiResponse[List[Dict[str, Any]]], dependencies=[Depends(require_permission("contacts", "view"))])
 async def list_prospect_fields(
     ctx: TenantContext = Depends(get_tenant_context),
     service: ProspectService = Depends(get_prospect_service),
@@ -166,13 +166,13 @@ def _save_org_columns_config(org_id: str, cfg: Dict[str, Any]) -> None:
         json.dump(all_cfg, f, indent=2)
 
 
-@router.get("/columns/config", response_model=ApiResponse[Dict[str, Any]], dependencies=[Depends(require_scope("contacts"))])
+@router.get("/columns/config", response_model=ApiResponse[Dict[str, Any]], dependencies=[Depends(require_permission("contacts", "view"))])
 async def get_org_columns_config(ctx: TenantContext = Depends(get_tenant_context)):
     """Returns organization-wide custom contact columns and visible dashboard columns."""
     return ApiResponse.ok(_load_org_columns_config(ctx.organization_id))
 
 
-@router.put("/columns/config", response_model=ApiResponse[Dict[str, Any]], dependencies=[Depends(require_scope("contacts"))])
+@router.put("/columns/config", response_model=ApiResponse[Dict[str, Any]], dependencies=[Depends(require_permission("contacts", "update"))])
 async def update_org_columns_config(
     payload: Dict[str, Any],
     ctx: TenantContext = Depends(get_tenant_context),
@@ -203,7 +203,7 @@ async def update_org_columns_config(
     return ApiResponse.ok(cfg)
 
 
-@router.get("/groups", response_model=ApiResponse[DistinctGroupsResponse])
+@router.get("/groups", response_model=ApiResponse[DistinctGroupsResponse], dependencies=[Depends(require_permission("contacts", "view"))])
 async def list_distinct_groups(
     ctx: TenantContext = Depends(get_tenant_context),
     service: ProspectService = Depends(get_prospect_service)
@@ -215,7 +215,7 @@ async def list_distinct_groups(
     return ApiResponse.ok(DistinctGroupsResponse(groups=groups))
 
 
-@router.post("/groups/delete", response_model=ApiResponse[DeleteGroupResponse])
+@router.post("/groups/delete", response_model=ApiResponse[DeleteGroupResponse], dependencies=[Depends(require_permission("contacts", "delete"))])
 async def delete_contact_group_post(
     payload: DeleteGroupRequest,
     group_name: str = Query(..., description="Name of the group to delete"),
@@ -251,7 +251,7 @@ async def create_prospect(
     return ApiResponse.ok(ProspectResponse.model_validate(prospect))
 
 
-@router.post("/validate-import", response_model=ApiResponse[CSVValidateResponse])
+@router.post("/validate-import", response_model=ApiResponse[CSVValidateResponse], dependencies=[Depends(require_permission("contacts", "import_export"))])
 async def validate_csv_import(
     payload: CSVValidateRequest,
     ctx: TenantContext = Depends(get_tenant_context),
@@ -264,8 +264,8 @@ async def validate_csv_import(
     return ApiResponse.ok(res)
 
 
-@router.post("/import", response_model=ApiResponse[CSVImportSummaryResponse])
-@router.post("/import/csv", response_model=ApiResponse[CSVImportSummaryResponse])
+@router.post("/import", response_model=ApiResponse[CSVImportSummaryResponse], dependencies=[Depends(require_permission("contacts", "import_export"))])
+@router.post("/import/csv", response_model=ApiResponse[CSVImportSummaryResponse], dependencies=[Depends(require_permission("contacts", "import_export"))])
 async def import_prospects_csv(
     payload: CSVImportRequest,
     request: Request,
@@ -289,7 +289,7 @@ async def import_prospects_csv(
     return ApiResponse.ok(res)
 
 
-@router.post("/bulk/status", response_model=ApiResponse[Dict[str, Any]])
+@router.post("/bulk/status", response_model=ApiResponse[Dict[str, Any]], dependencies=[Depends(require_permission("contacts", "update"))])
 async def bulk_update_status(
     payload: BulkStatusUpdateRequest,
     ctx: TenantContext = Depends(get_tenant_context),
@@ -302,7 +302,7 @@ async def bulk_update_status(
     return ApiResponse.ok({"updated_count": updated_count, "status": payload.status.value})
 
 
-@router.post("/bulk/tags", response_model=ApiResponse[Dict[str, Any]])
+@router.post("/bulk/tags", response_model=ApiResponse[Dict[str, Any]], dependencies=[Depends(require_permission("contacts", "update"))])
 async def bulk_update_tags(
     payload: BulkTagRequest,
     ctx: TenantContext = Depends(get_tenant_context),
@@ -315,7 +315,7 @@ async def bulk_update_tags(
     return ApiResponse.ok({"updated_count": updated_count, "action": payload.action, "tags": payload.tags})
 
 
-@router.post("/bulk/group", response_model=ApiResponse[Dict[str, Any]])
+@router.post("/bulk/group", response_model=ApiResponse[Dict[str, Any]], dependencies=[Depends(require_permission("contacts", "update"))])
 async def bulk_update_group(
     payload: BulkGroupUpdateRequest,
     ctx: TenantContext = Depends(get_tenant_context),
@@ -346,7 +346,7 @@ async def bulk_delete_prospects(
     return ApiResponse.ok({"deleted_count": deleted_count})
 
 
-@router.get("/{prospect_id}", response_model=ApiResponse[ProspectResponse])
+@router.get("/{prospect_id}", response_model=ApiResponse[ProspectResponse], dependencies=[Depends(require_permission("contacts", "view"))])
 async def get_prospect(
     prospect_id: str,
     ctx: TenantContext = Depends(get_tenant_context),
@@ -373,7 +373,7 @@ async def update_prospect(
     return ApiResponse.ok(ProspectResponse.model_validate(updated))
 
 
-@router.delete("/{prospect_id}", response_model=ApiResponse[Dict[str, bool]])
+@router.delete("/{prospect_id}", response_model=ApiResponse[Dict[str, bool]], dependencies=[Depends(require_permission("contacts", "delete"))])
 async def delete_prospect(
     prospect_id: str,
     ctx: TenantContext = Depends(get_tenant_context),
@@ -386,7 +386,7 @@ async def delete_prospect(
     return ApiResponse.ok({"deleted": success})
 
 
-@router.post("/{prospect_id}/tags", response_model=ApiResponse[ProspectResponse])
+@router.post("/{prospect_id}/tags", response_model=ApiResponse[ProspectResponse], dependencies=[Depends(require_permission("contacts", "update"))])
 async def add_prospect_tag(
     prospect_id: str,
     payload: AddTagRequest,
@@ -400,7 +400,7 @@ async def add_prospect_tag(
     return ApiResponse.ok(ProspectResponse.model_validate(updated))
 
 
-@router.delete("/{prospect_id}/tags/{tag}", response_model=ApiResponse[ProspectResponse])
+@router.delete("/{prospect_id}/tags/{tag}", response_model=ApiResponse[ProspectResponse], dependencies=[Depends(require_permission("contacts", "update"))])
 async def remove_prospect_tag(
     prospect_id: str,
     tag: str,
@@ -414,7 +414,7 @@ async def remove_prospect_tag(
     return ApiResponse.ok(ProspectResponse.model_validate(updated))
 
 
-@router.get("/{prospect_id}/calls", response_model=ApiResponse[List[Dict[str, Any]]])
+@router.get("/{prospect_id}/calls", response_model=ApiResponse[List[Dict[str, Any]]], dependencies=[Depends(require_permission("contacts", "view"))])
 async def get_prospect_call_history(
     prospect_id: str,
     ctx: TenantContext = Depends(get_tenant_context),

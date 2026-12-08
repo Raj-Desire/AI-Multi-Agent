@@ -81,7 +81,8 @@ class CampaignRepository:
         page: int = 1,
         page_size: int = 25,
         sort_by: str = "created_at",
-        sort_order: str = "desc"
+        sort_order: str = "desc",
+        owner_ids: Optional[set] = None,
     ) -> Tuple[List[Campaign], int]:
         def _sync_list():
             container = get_campaigns_container()
@@ -108,6 +109,8 @@ class CampaignRepository:
             all_campaigns = list(all_dict.values())
 
             filtered = all_campaigns
+            if owner_ids is not None:
+                filtered = [c for c in filtered if c.created_by_user_id in owner_ids or c.created_by in owner_ids]
             if search and search.strip():
                 s = search.strip()
                 s_lower = s.lower()

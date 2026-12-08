@@ -25,6 +25,7 @@ import {
 import { Modal } from "./ui/Modal";
 import { Button } from "./ui/Button";
 
+import { hasPermission, getScope } from "../utils/permissions";
 export type NavTab = "role_dashboard" | "dashboard" | "ai_dialer" | "voice_agent" | "lead_intelligence" | "campaigns" | "prospects" | "business_profile" | "twilio" | "theme" | "admin" | "superadmin" | "usage_credits";
 
 export const TAB_ROUTE_MAP: Record<NavTab, string> = {
@@ -166,35 +167,35 @@ export function Sidebar({
           id: "lead_intelligence",
           label: "Lead Intelligence",
           icon: Sparkles,
-          visible: true,
+          visible: getScope(user, "lead_intelligence") !== "none",
           badge: "New",
         },
         {
           id: "ai_dialer",
           label: "AI Agent Dialer",
           icon: PhoneOutgoing,
-          visible: true,
+          visible: hasPermission(user, "calls", "outbound"),
           badge: "AI",
         },
         {
           id: "voice_agent",
           label: "AI Voice Agents",
           icon: Bot,
-          visible: true,
+          visible: hasPermission(user, "agents", "view"),
           badge: "Live",
         },
         {
           id: "campaigns",
           label: "Campaigns",
           icon: Megaphone,
-          visible: true,
+          visible: getScope(user, "campaigns") !== "none",
           badge: "Auto",
         },
         {
           id: "prospects",
           label: "Contacts & Leads",
           icon: UserCheck,
-          visible: true,
+          visible: hasPermission(user, "contacts", "view"),
           badge: "CRM",
         },
       ],

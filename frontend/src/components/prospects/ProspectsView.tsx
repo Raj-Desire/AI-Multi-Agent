@@ -53,7 +53,13 @@ const STATUS_FILTERS: { value: string; label: string }[] = [
   { value: "Do Not Contact", label: "Do Not Contact (DNC)" },
 ];
 
+import { useAuth } from "../../context/AuthContext";
+import { hasPermission } from "../../utils/permissions";
 export function ProspectsView() {
+  const { user } = useAuth();
+  const canImportContacts = hasPermission(user, "contacts", "import_export");
+  const canDeleteContacts = hasPermission(user, "contacts", "delete");
+  const canUpdateContacts = hasPermission(user, "contacts", "update");
   const [prospects, setProspects] = useState<Prospect[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [page, setPage] = useState(1);
@@ -709,6 +715,7 @@ export function ProspectsView() {
                 setEditorModalOpen(true);
               }}
               title="Edit contact"
+              disabled={!canUpdateContacts}
               className="cursor-pointer"
             >
               <Edit2 className="w-3 h-3 text-[var(--color-muted)]" />
@@ -721,6 +728,7 @@ export function ProspectsView() {
                 setDeleteModalOpen(true);
               }}
               title="Delete contact"
+              disabled={!canDeleteContacts}
               className="cursor-pointer text-[var(--color-muted)] hover:text-rose-500"
             >
               <Trash2 className="w-3 h-3" />
@@ -839,6 +847,7 @@ export function ProspectsView() {
               variant="outline"
               size="sm"
               onClick={handleExportCSV}
+              disabled={!canImportContacts}
               isLoading={isExporting}
               leftIcon={<Download className="w-3.5 h-3.5" />}
             >
@@ -848,6 +857,7 @@ export function ProspectsView() {
               variant="outline"
               size="sm"
               onClick={() => setImportModalOpen(true)}
+              disabled={!canImportContacts}
               leftIcon={<UploadCloud className="w-3.5 h-3.5" />}
             >
               Import
@@ -859,6 +869,7 @@ export function ProspectsView() {
                 setEditingProspect(null);
                 setEditorModalOpen(true);
               }}
+              disabled={!hasPermission(user, "contacts", "create")}
               leftIcon={<UserPlus className="w-3.5 h-3.5" />}
             >
               Add Contact
@@ -1003,6 +1014,7 @@ export function ProspectsView() {
                 variant="outline"
                 size="sm"
                 onClick={() => setShowBulkGroupModal(true)}
+                disabled={!canUpdateContacts}
                 leftIcon={<Folder className="w-3 h-3 text-[var(--color-primary)]" />}
               >
                 Assign Group
@@ -1011,6 +1023,7 @@ export function ProspectsView() {
                 variant="outline"
                 size="sm"
                 onClick={() => setShowBulkStatusModal(true)}
+                disabled={!canUpdateContacts}
               >
                 Change Status
               </Button>
@@ -1018,6 +1031,7 @@ export function ProspectsView() {
                 variant="danger"
                 size="sm"
                 onClick={() => setShowBulkDeleteModal(true)}
+                disabled={!canDeleteContacts}
                 leftIcon={<Trash2 className="w-3 h-3" />}
               >
                 Delete ({selectedIds.length})

@@ -33,6 +33,7 @@ from app.providers.pipeline.llm import (
 )
 from app.providers.pipeline.sentences import SentenceChunker
 from app.providers.pipeline.tts import DeepgramStreamingTTS, StreamingTTS, TtsUnavailable
+from app.providers.pipeline.tts_cache import wrap_with_line_cache
 from app.providers.pipeline.turns import clean_transcript, is_backchannel, is_real_interruption, turn_is_complete
 from app.voice_stack.function_dispatch import answer_function_call, run_knowledge_search
 from app.models.voice_credentials import DEFAULT_LLM_API_VERSION
@@ -70,6 +71,12 @@ class _Speaker:
         self.last_sentence_at: Optional[float] = None  # clock time the latest sentence began playing
         self.filler_speaking = False
         self.hold_task: Optional[asyncio.Task] = None  # the hold line spoken while a tool round runs
+
+
+def _key_fingerprint(key: Optional[str]) -> str:
+    """Tells voice accounts apart for the line cache without keeping or logging the key itself."""
+    import hashlib
+    return hashlib.sha256((key or "").strip().encode("utf-8")).hexdigest()[:16]
 
 
 class _Clip:
@@ -279,20 +286,28 @@ class PipelineVoiceClient:
             if getattr(speak, "type", None) == "deepgram":
                 if not self._profile.engine_key or not getattr(speak, "model", None):
                     raise ValueError(_NOT_CONFIGURED)
-                self._tts = DeepgramStreamingTTS(
-                    self._profile.engine_key,
-                    model=speak.model,
-                    version=getattr(speak, "version", None),
+                self._tts = wrap_with_line_cache(
+                    DeepgramStreamingTTS(
+                        self._profile.engine_key,
+                        model=speak.model,
+                        version=getattr(speak, "version", None),
+                    ),
+                    scope=_key_fingerprint(self._profile.engine_key), voice_id=speak.model,
+                    model_id=str(getattr(speak, "version", None) or ""), language="",
                 )
             else:
                 voice = speak.voice if isinstance(speak.voice, dict) else {}
                 if not self._profile.tts_key or not voice.get("id") or not speak.model_id:
                     raise ValueError(_NOT_CONFIGURED)
-                self._tts = StreamingTTS(
-                    self._profile.tts_key,
-                    voice_id=voice["id"],
-                    model_id=speak.model_id,
-                    language=speak.language or "gu",
+                self._tts = wrap_with_line_cache(
+                    StreamingTTS(
+                        self._profile.tts_key,
+                        voice_id=voice["id"],
+                        model_id=speak.model_id,
+                        language=speak.language or "gu",
+                    ),
+                    scope=_key_fingerprint(self._profile.tts_key), voice_id=voice["id"],
+                    model_id=speak.model_id, language=speak.language or "gu",
                 )
         if self._llm is None:
             # The organization's own settings only: the platform environment is never a fallback.
@@ -983,4 +998,8 @@ class PipelineVoiceClient:
                 await llm_close()
             except Exception:
                 logger.warning("[Economy] closing a connection failed")
+        reused = getattr(self._tts, "hits", 0)
+        if reused:
+            logger.info("[Economy] repeated lines reused: %d (%d characters not sent to the voice service)",
+                        reused, getattr(self._tts, "chars_saved", 0))
         logger.info("[Economy] client closed")

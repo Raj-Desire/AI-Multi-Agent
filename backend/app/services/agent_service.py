@@ -200,14 +200,6 @@ class AgentService:
                     detail="Global platform agents cannot be modified directly. Please duplicate the agent to customize it for your organization."
                 )
 
-        # RBAC Check: Org agents can only be edited by Admins / SuperAdmins in that tenant
-        if existing.scope == "ORGANIZATION":
-            if ctx.role not in ["admin", "superadmin"] and existing.owner_user_id != ctx.user_id:
-                raise HTTPException(
-                    status_code=403,
-                    detail="You do not have permission to modify this organization agent."
-                )
-
         # Prevent duplicate agent names when updating name
         target_name = (payload.name or "").strip()
         if target_name:
@@ -260,9 +252,6 @@ class AgentService:
         if existing.scope == "GLOBAL" and ctx.role != "superadmin":
             raise HTTPException(status_code=403, detail="Only SuperAdmins can change status of Global agents.")
 
-        if ctx.role not in ["admin", "superadmin"] and existing.owner_user_id != ctx.user_id:
-            raise HTTPException(status_code=403, detail="Permission denied to change agent status.")
-
         return await self.agent_repo.set_status(
             agent_id=agent_id,
             organization_id=existing.organization_id or ctx.organization_id,
@@ -285,12 +274,6 @@ class AgentService:
                     detail="Core system default templates cannot be deleted."
                 )
 
-        if existing.scope == "ORGANIZATION":
-            if ctx.role not in ["admin", "superadmin"] and existing.owner_user_id != ctx.user_id:
-                raise HTTPException(
-                    status_code=403,
-                    detail="You do not have permission to delete this agent."
-                )
 
         return await self.agent_repo.delete(
             organization_id=existing.organization_id or ctx.organization_id,
@@ -308,8 +291,6 @@ class AgentService:
         agent = await self.get_agent_by_id(ctx, agent_id)
         if agent.scope == "GLOBAL" and ctx.role != "superadmin":
             raise HTTPException(status_code=403, detail="Only SuperAdmins can roll back Global platform templates.")
-        if agent.scope == "ORGANIZATION" and ctx.role not in ["admin", "superadmin"] and agent.owner_user_id != ctx.user_id:
-            raise HTTPException(status_code=403, detail="Permission denied to rollback this organization agent.")
 
         return await self.agent_repo.rollback_version(
             organization_id=agent.organization_id or ctx.organization_id,

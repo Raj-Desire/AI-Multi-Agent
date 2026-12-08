@@ -42,6 +42,8 @@ export const AdminDashboardView: React.FC<{
   const [campaignCalls, setCampaignCalls] = useState<CallRecord[]>([]);
   const [selectedCampaignId, setSelectedCampaignId] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const [currentPage, setCurrentPage] = useState(1);
+  const pageSize = 10;
   const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
@@ -390,7 +392,10 @@ export const AdminDashboardView: React.FC<{
               {/* Campaign Filter Dropdown */}
               <select
                 value={selectedCampaignId}
-                onChange={(e) => setSelectedCampaignId(e.target.value)}
+                onChange={(e) => {
+                  setSelectedCampaignId(e.target.value);
+                  setCurrentPage(1);
+                }}
                 className="text-xs rounded-md border border-border bg-background px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-primary text-foreground"
               >
                 <option value="all">All Campaigns ({campaignCalls.length} calls)</option>
@@ -409,7 +414,10 @@ export const AdminDashboardView: React.FC<{
                   type="text"
                   placeholder="Search phone or intent..."
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setCurrentPage(1);
+                  }}
                   className="text-xs pl-8 pr-2.5 py-1.5 rounded-md border border-border bg-background focus:outline-none focus:ring-1 focus:ring-primary text-foreground w-48 sm:w-56"
                 />
               </div>
@@ -438,7 +446,11 @@ export const AdminDashboardView: React.FC<{
                     </td>
                   </tr>
                 ) : (
-                  filteredCalls.slice(0, 50).map((call) => {
+                  (() => {
+                    const totalPages = Math.max(1, Math.ceil(filteredCalls.length / pageSize));
+                    const safePage = Math.min(currentPage, totalPages);
+                    const startIndex = (safePage - 1) * pageSize;
+                    return filteredCalls.slice(startIndex, startIndex + pageSize).map((call) => {
                     const campaignName = call.campaign_id ? (campaignNameMap.get(call.campaign_id) || call.campaign_id) : "Direct Inbound";
                     const displayContact = call.to_number || call.from_number || "Caller";
 
@@ -487,10 +499,66 @@ export const AdminDashboardView: React.FC<{
                       </tr>
                     );
                   })
+                  })()
                 )}
               </tbody>
             </table>
           </div>
+          {filteredCalls.length > 0 && (() => {
+            const totalPages = Math.max(1, Math.ceil(filteredCalls.length / pageSize));
+            const safePage = Math.min(currentPage, totalPages);
+            const startIndex = (safePage - 1) * pageSize;
+            const endIndex = Math.min(startIndex + pageSize, filteredCalls.length);
+
+            return (
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 border-t border-border bg-muted/20 text-xs">
+                <div className="text-muted-foreground">
+                  Showing <span className="font-medium text-foreground">{startIndex + 1}</span>–
+                  <span className="font-medium text-foreground">{endIndex}</span> of{" "}
+                  <span className="font-medium text-foreground">{filteredCalls.length}</span> calls
+                </div>
+
+                <div className="flex items-center gap-2 flex-wrap">
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-7 px-2.5 text-xs"
+                      disabled={safePage <= 1}
+                      onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                    >
+                      Previous
+                    </Button>
+                    <span className="text-muted-foreground px-1.5">
+                      Page <span className="font-medium text-foreground">{safePage}</span> of{" "}
+                      <span className="font-medium text-foreground">{totalPages}</span>
+                    </span>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-7 px-2.5 text-xs"
+                      disabled={safePage >= totalPages}
+                      onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                    >
+                      Next
+                    </Button>
+                  </div>
+
+                  {onNavigateTab && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 px-2.5 text-xs text-primary gap-1"
+                      onClick={() => onNavigateTab("lead_intelligence")}
+                    >
+                      Show More in Lead Intelligence
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </Button>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
         </CardContent>
       </Card>
     </div>
