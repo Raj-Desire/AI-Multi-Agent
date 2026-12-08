@@ -238,12 +238,15 @@ async def test_economy_client_uses_only_its_orgs_three_values(two_orgs, tag):
     client_._build_missing(economy_settings())
     mine = SECRETS[tag]
     assert client_._stt._api_key == mine["engine"]
-    assert client_._tts._api_key == mine["tts"]
+    voice = getattr(client_._tts, "_inner", client_._tts)  # the voice client behind the repeated-line cache, if any
+    assert voice._api_key == mine["tts"]
     assert client_._llm._api_key == mine["llm"]
     assert client_._llm._endpoint == mine["endpoint"]
     assert client_._llm._deployment == mine["deployment"]
     assert client_._llm._api_version == mine["version"]
-    blob = repr(client_._stt.__dict__) + repr(client_._tts.__dict__) + repr(client_._llm.__dict__)
+    blob = repr(client_._stt.__dict__) + repr(voice.__dict__) + repr(client_._llm.__dict__)
+    # the cache wrapper itself holds no key material, only a one-way fingerprint
+    assert voice is client_._tts or not any(v in repr(client_._tts.__dict__) for v in (*mine.values(), *other(tag).values()))
     for foreign in (*other(tag).values(), *ENV_SECRETS, "env-llm.example", "env-dep"):
         assert foreign not in blob
 

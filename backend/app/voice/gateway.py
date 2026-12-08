@@ -485,6 +485,7 @@ async def run_voice_stream(websocket: WebSocket, provider: TelephonyProvider):
             if not is_concluding_call:
                 try:
                     from app.voice.ivr_detector import SmartIVRDetector
+                    from app.numerology.guard import blocks_hangup
                     # IVR menus arrive in several short segments ("for sales..." / "press one"), so also
                     # scan the last few caller turns joined together, not just this one.
                     # Zero-latency script check, so a switch to Hindi/Gujarati/etc. applies before the LLM verdict.
@@ -496,7 +497,7 @@ async def run_voice_stream(websocket: WebSocket, provider: TelephonyProvider):
                     ivr_res = SmartIVRDetector.analyze_transcript(content, enabled_rules=cached_rules_map)
                     if not ivr_res.is_ivr and len(recent_user_texts) > 1:
                         ivr_res = SmartIVRDetector.analyze_transcript(window_text, enabled_rules=cached_rules_map)
-                    if not ivr_res.is_ivr and not bare_no_answers_question(content) and SmartIVRDetector.is_user_refusal(content):
+                    if not ivr_res.is_ivr and not bare_no_answers_question(content) and not blocks_hangup(agent_config, content) and SmartIVRDetector.is_user_refusal(content):
                         logger.info(f"[VoiceGateway] Caller declined to continue ({words_summary(content)}). Concluding and hanging up.")
                         is_concluding_call = True
                         asyncio.create_task(conclude_and_hangup(content, "USER_DECLINED"))
@@ -737,7 +738,10 @@ async def run_voice_stream(websocket: WebSocket, provider: TelephonyProvider):
         if agent_config and getattr(agent_config, "language", None):
             langs = [agent_config.language.primary, *agent_config.language.secondary]
         last_agent_line = next((t.get("content", "") for t in reversed(live_transcript_turns) if t.get("role") == "assistant"), "")
-        verdict = await classify_turn(heard_text, langs, stt_language=stt_language(), speaking=get_language_tracker().current,
+        from app.numerology.guard import blocks_hangup, is_plain_answer as _plain
+        # A numerology caller's short answer is judged on its own, not with the earlier "no, no" turns joined to it.
+        judged = latest_text if _plain(agent_config, latest_text) else heard_text
+        verdict = await classify_turn(judged, langs, stt_language=stt_language(), speaking=get_language_tracker().current,
                                       latest=latest_text, agent_last=last_agent_line)
         # A question ("Why are you calling me?", "Who is this?") is never a refusal, whatever the model says
         words = latest_text.strip().lower().split()
@@ -753,7 +757,8 @@ async def run_voice_stream(websocket: WebSocket, provider: TelephonyProvider):
         machine = bool(verdict) and verdict.is_machine and not is_plain_answer(agent_config, latest_text)
         # A bare "no" to the agent's yes/no question is an answer; the agent's script carries on from it.
         bare_no = is_bare_no_to_question(latest_text, last_agent_line)
-        should_end = bool(verdict) and (machine or (verdict.wants_to_end and not is_question and not friendly and not bare_no))
+        should_end = bool(verdict) and (machine or (verdict.wants_to_end and not is_question and not friendly and not bare_no
+                                                        and not blocks_hangup(agent_config, latest_text)))
         if not is_concluding_call and not should_end:
             # The model's verdict wins: it knows Hindi that a Gujarati-tuned recognizer wrote in Gujarati script.
             verdict_lang = verdict.language if verdict and verdict.language else None
@@ -982,8 +987,16 @@ async def run_voice_stream(websocket: WebSocket, provider: TelephonyProvider):
                                 await deepgram_client.inject_agent_message(norm_bc, behavior="queue")
                                 last_backchannel_time = now
 
-                # 2. Silence Timeout Check (Starts ONLY after agent audio finishes playing)
-                if not is_concluding_call:
+                # 2. Silence Timeout Check (Starts ONLY after agent audio finishes playing and not while thinking/running tools)
+                agent_busy = bool(
+                    deepgram_client
+                    and (
+                        getattr(deepgram_client, "is_agent_thinking", False)
+                        or getattr(deepgram_client, "is_speaking", False)
+                        or getattr(deepgram_client, "is_tool_running", False)
+                    )
+                )
+                if not is_concluding_call and not agent_busy:
                     action = silence_action(
                         now, last_user_speech_time, last_agent_speech_done_time, is_user_speaking,
                         user_speech_start_time, has_reprompted_silence, reprompt_injected_at,
@@ -1132,9 +1145,10 @@ async def run_voice_stream(websocket: WebSocket, provider: TelephonyProvider):
                             member_phone = getattr(member, "phone_number", "") or ""
                     except Exception as p_err:
                         logger.debug(f"[VoiceGateway] Notice fetching prospect details for greeting: {p_err}")
-                # The contact's own record is read only for an agent set to speak names (any call that has a contact)
+                # Fetch the contact's own record whenever a prospect_id is associated with this call
+                # so both name and custom/standard contact fields are available for greeting/prompt placeholders.
                 contact_record = None
-                if speak_name is True and p_id and org_id:
+                if p_id and org_id:
                     try:
                         from app.repositories.prospect_repository import ProspectRepository
                         contact_record = await ProspectRepository().get_by_id(org_id, p_id)
@@ -1142,8 +1156,24 @@ async def run_voice_stream(websocket: WebSocket, provider: TelephonyProvider):
                         logger.debug(f"[VoiceGateway] Notice fetching contact for greeting: {p_err}")
                 from app.agents.contact_name import contact_name_for_call
                 spoken_name = contact_name_for_call(speak_name, contact_record, member_name, is_campaign=bool(c_id))
-                if member_name or member_phone or spoken_name:
-                    prospect_data = {"name": spoken_name, "phone": member_phone}
+                if member_name or member_phone or spoken_name or contact_record is not None:
+                    prospect_data = {
+                        "name": spoken_name,
+                        "phone": member_phone or (getattr(contact_record, "phone_number", "") if contact_record else ""),
+                    }
+                    if contact_record is not None:
+                        for std_field in (
+                            "first_name", "last_name", "full_name", "email", "phone_number",
+                            "company", "job_title", "industry", "website", "group_name", "notes",
+                        ):
+                            val = getattr(contact_record, std_field, None)
+                            if val is not None and str(val).strip():
+                                prospect_data[std_field] = str(val).strip()
+                        cf = getattr(contact_record, "custom_fields", None)
+                        if isinstance(cf, dict):
+                            for k, v in cf.items():
+                                if v is not None and str(v).strip():
+                                    prospect_data[str(k)] = str(v).strip()
 
                 # Call-back tracking: starts with the agent's timezone and a 30-minute default for "call me later", then
                 # switches to the campaign's own timezone and retry delay without delaying the greeting.
@@ -1381,6 +1411,19 @@ async def run_voice_stream(websocket: WebSocket, provider: TelephonyProvider):
                 )
                 if session:
                     session.voice_engine = engine_of(deepgram_client)
+
+                # Pre-seed contact birthdate into numerology_state so Birthdate-Aware agents
+                # can calculate immediately upon caller confirmation without re-asking.
+                if prospect_data and hasattr(deepgram_client, "_numerology_state"):
+                    contact_dob = (
+                        prospect_data.get("birthdate")
+                        or prospect_data.get("birth_date")
+                        or prospect_data.get("dob")
+                        or prospect_data.get("date_of_birth")
+                    )
+                    if contact_dob and str(contact_dob).strip():
+                        deepgram_client._numerology_state["confirmed_dob"] = str(contact_dob).strip()
+                        deepgram_client._numerology_state["dob_status"] = "confirm"
 
                 # Initialize unified HandoffController if orchestrator is present and Think Proxy is NOT active
                 if orchestrator and not use_think_proxy:

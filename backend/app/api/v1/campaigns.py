@@ -5,7 +5,8 @@ import math
 from typing import Optional, List, Dict, Any
 from fastapi import APIRouter, Depends, Query, HTTPException, Request, status
 from app.services.activity_log_service import log_action
-from app.core.dependencies import TenantContext, get_tenant_context
+from app.core.permissions import require_permission, require_scope
+from app.core.dependencies import TenantContext, get_tenant_context, get_current_user, tenant_context_from_user
 from app.schemas.common import ApiResponse
 from app.schemas.campaign import (
     CreateCampaignRequest,
@@ -30,7 +31,24 @@ from app.repositories.twilio_repository import TwilioRepository
 from app.repositories.prospect_repository import ProspectRepository
 from app.repositories.call_repository import CallRepository
 
-router = APIRouter(prefix="/campaigns", tags=["Campaigns & Outbound Dialer"])
+async def _enforce_campaign_scope(
+    campaign_id: Optional[str] = None,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> None:
+    """Router-wide: a user limited to "Own Only" may only open, edit or run campaigns they created."""
+    if not campaign_id:
+        return
+    from app.core.permissions import get_scope, owns
+    scope = get_scope(current_user, "campaigns")
+    if scope == "none":
+        raise HTTPException(status_code=403, detail="Permission denied: access to campaigns is disabled for your account.")
+    if scope == "own":
+        campaign = await campaign_service.get_campaign(tenant_context_from_user(current_user), campaign_id)
+        if not owns(current_user, campaign.created_by_user_id, campaign.created_by):
+            raise HTTPException(status_code=403, detail="Permission denied: you can only access campaigns you created.")
+
+
+router = APIRouter(prefix="/campaigns", tags=["Campaigns & Outbound Dialer"], dependencies=[Depends(_enforce_campaign_scope)])
 
 campaign_repo = CampaignRepository()
 member_repo = CampaignMemberRepository()
@@ -55,7 +73,7 @@ def get_campaign_service() -> CampaignService:
     return campaign_service
 
 
-@router.post("", response_model=ApiResponse[CampaignResponse], status_code=status.HTTP_201_CREATED)
+@router.post("", response_model=ApiResponse[CampaignResponse], status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_permission("campaigns", "create"))])
 async def create_campaign(
     payload: CreateCampaignRequest,
     ctx: TenantContext = Depends(get_tenant_context),
@@ -100,9 +118,12 @@ async def list_campaigns(
     sort_by: str = Query(default="created_at"),
     sort_order: str = Query(default="desc"),
     ctx: TenantContext = Depends(get_tenant_context),
+    scope: str = Depends(require_scope("campaigns")),
+    current_user: Dict[str, Any] = Depends(get_current_user),
     service: CampaignService = Depends(get_campaign_service)
 ):
     """Lists campaigns for the authenticated organization with filtering and pagination."""
+    owner_ids = ({current_user["id"], current_user.get("email")} - {None, ""}) if scope == "own" else None
     items, total = await service.list_campaigns(
         ctx=ctx,
         search=search,
@@ -110,7 +131,8 @@ async def list_campaigns(
         page=page,
         page_size=page_size,
         sort_by=sort_by,
-        sort_order=sort_order
+        sort_order=sort_order,
+        owner_ids=owner_ids,
     )
     total_pages = max(1, math.ceil(total / page_size))
     # Older campaigns may store a user id instead of an email: resolve those within this organization only
@@ -155,7 +177,7 @@ async def get_campaign(
     return ApiResponse.ok(CampaignResponse.model_validate(campaign))
 
 
-@router.put("/{campaign_id}", response_model=ApiResponse[CampaignResponse])
+@router.put("/{campaign_id}", response_model=ApiResponse[CampaignResponse], dependencies=[Depends(require_permission("campaigns", "update"))])
 async def update_campaign(
     campaign_id: str,
     payload: UpdateCampaignRequest,
@@ -167,7 +189,7 @@ async def update_campaign(
     return ApiResponse.ok(CampaignResponse.model_validate(campaign))
 
 
-@router.delete("/{campaign_id}", response_model=ApiResponse[Dict[str, Any]])
+@router.delete("/{campaign_id}", response_model=ApiResponse[Dict[str, Any]], dependencies=[Depends(require_permission("campaigns", "delete"))])
 async def delete_campaign(
     campaign_id: str,
     ctx: TenantContext = Depends(get_tenant_context),
@@ -180,7 +202,7 @@ async def delete_campaign(
     )
 
 
-@router.post("/{campaign_id}/start", response_model=ApiResponse[CampaignResponse])
+@router.post("/{campaign_id}/start", response_model=ApiResponse[CampaignResponse], dependencies=[Depends(require_permission("campaigns", "update"))])
 async def start_campaign(
     campaign_id: str,
     request: Request,
@@ -204,7 +226,7 @@ async def start_campaign(
     return ApiResponse.ok(CampaignResponse.model_validate(campaign))
 
 
-@router.post("/{campaign_id}/pause", response_model=ApiResponse[CampaignResponse])
+@router.post("/{campaign_id}/pause", response_model=ApiResponse[CampaignResponse], dependencies=[Depends(require_permission("campaigns", "update"))])
 async def pause_campaign(
     campaign_id: str,
     ctx: TenantContext = Depends(get_tenant_context),
@@ -215,7 +237,7 @@ async def pause_campaign(
     return ApiResponse.ok(CampaignResponse.model_validate(campaign))
 
 
-@router.post("/{campaign_id}/resume", response_model=ApiResponse[CampaignResponse])
+@router.post("/{campaign_id}/resume", response_model=ApiResponse[CampaignResponse], dependencies=[Depends(require_permission("campaigns", "update"))])
 async def resume_campaign(
     campaign_id: str,
     request: Request,
@@ -238,7 +260,7 @@ async def resume_campaign(
     return ApiResponse.ok(CampaignResponse.model_validate(campaign))
 
 
-@router.post("/{campaign_id}/stop", response_model=ApiResponse[CampaignResponse])
+@router.post("/{campaign_id}/stop", response_model=ApiResponse[CampaignResponse], dependencies=[Depends(require_permission("campaigns", "update"))])
 async def stop_campaign(
     campaign_id: str,
     ctx: TenantContext = Depends(get_tenant_context),
@@ -292,7 +314,7 @@ async def list_campaign_members(
     )
 
 
-@router.post("/{campaign_id}/members/add", response_model=ApiResponse[Dict[str, Any]])
+@router.post("/{campaign_id}/members/add", response_model=ApiResponse[Dict[str, Any]], dependencies=[Depends(require_permission("campaigns", "update"))])
 async def add_campaign_members(
     campaign_id: str,
     payload: AddCampaignMembersRequest,
@@ -362,7 +384,7 @@ async def get_campaign_active_calls(
     return ApiResponse.ok(active_calls)
 
 
-@router.post("/{campaign_id}/dial-now", response_model=ApiResponse[Dict[str, Any]])
+@router.post("/{campaign_id}/dial-now", response_model=ApiResponse[Dict[str, Any]], dependencies=[Depends(require_permission("campaigns", "update"))])
 async def trigger_dial_now(
     campaign_id: str,
     ctx: TenantContext = Depends(get_tenant_context),

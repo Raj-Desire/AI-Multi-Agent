@@ -45,7 +45,7 @@ const STATUS_FILTERS: { value: string; label: string }[] = [
   { value: "New", label: "New" },
   { value: "Contacted", label: "Contacted" },
   { value: "Connected", label: "Connected" },
-  { value: "Interested", label: "Interested (Qualified / Converted)" },
+  { value: "Interested", label: "Interested" },
   { value: "Qualified", label: "Qualified" },
   { value: "Converted", label: "Converted" },
   { value: "Callback Requested", label: "Callback Requested" },
@@ -53,7 +53,13 @@ const STATUS_FILTERS: { value: string; label: string }[] = [
   { value: "Do Not Contact", label: "Do Not Contact (DNC)" },
 ];
 
+import { useAuth } from "../../context/AuthContext";
+import { hasPermission } from "../../utils/permissions";
 export function ProspectsView() {
+  const { user } = useAuth();
+  const canImportContacts = hasPermission(user, "contacts", "import_export");
+  const canDeleteContacts = hasPermission(user, "contacts", "delete");
+  const canUpdateContacts = hasPermission(user, "contacts", "update");
   const [prospects, setProspects] = useState<Prospect[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [page, setPage] = useState(1);
@@ -90,6 +96,64 @@ export function ProspectsView() {
 
   // Modal / Drawer Active States
   const [editorModalOpen, setEditorModalOpen] = useState(false);
+
+  // Organization-wide custom columns & visible dashboard columns
+  const [orgCustomColumns, setOrgCustomColumns] = useState<{ key: string; label: string }[]>([]);
+  const [visibleColumnKeys, setVisibleColumnKeys] = useState<string[] | null>(null);
+  const [columnsMenuOpen, setColumnsMenuOpen] = useState(false);
+  const [newColumnLabel, setNewColumnLabel] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchApi<{ custom_columns?: { key: string; label: string }[]; visible_columns?: string[] | null }>(
+      "/prospects/columns/config"
+    )
+      .then((cfg) => {
+        if (cancelled || !cfg) return;
+        if (Array.isArray(cfg.custom_columns)) setOrgCustomColumns(cfg.custom_columns);
+        if (Array.isArray(cfg.visible_columns)) setVisibleColumnKeys(cfg.visible_columns);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const saveOrgColumnsConfig = async (
+    nextCustom: { key: string; label: string }[],
+    nextVisible: string[] | null
+  ) => {
+    setOrgCustomColumns(nextCustom);
+    setVisibleColumnKeys(nextVisible);
+    try {
+      await fetchApi("/prospects/columns/config", {
+        method: "PUT",
+        body: JSON.stringify({
+          custom_columns: nextCustom,
+          visible_columns: nextVisible,
+        }),
+      });
+    } catch {
+      toast.error("Failed to save column settings.");
+    }
+  };
+
+  const handleAddOrgCustomColumn = async (labelRaw: string) => {
+    const label = labelRaw.trim();
+    if (!label) return;
+    const key = label.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+    if (!key) return;
+    if (orgCustomColumns.some((c) => c.key === key)) {
+      toast.info(`Column "${label}" already exists.`);
+      return;
+    }
+    const nextCustom = [...orgCustomColumns, { key, label }];
+    const currentVisible = visibleColumnKeys ?? columns.map((c) => c.key);
+    const nextVisible = currentVisible.includes(key) ? currentVisible : [...currentVisible, key];
+    setNewColumnLabel("");
+    await saveOrgColumnsConfig(nextCustom, nextVisible);
+    toast.success(`Added column "${label}" for your organization.`);
+  };
   const [editingProspect, setEditingProspect] = useState<Prospect | null>(null);
 
   const [importModalOpen, setImportModalOpen] = useState(false);
@@ -614,6 +678,17 @@ export function ProspectsView() {
         ),
         className: "text-center w-16",
       },
+      ...orgCustomColumns.map((col) => ({
+        key: col.key,
+        header: col.label,
+        render: (row: Prospect) => (
+          <span className="text-xs text-[var(--color-heading)]">
+            {row.custom_fields?.[col.key] !== undefined && row.custom_fields?.[col.key] !== null && String(row.custom_fields[col.key]).trim() !== ""
+              ? String(row.custom_fields[col.key])
+              : "—"}
+          </span>
+        ),
+      })),
       {
         key: "actions",
         header: "Actions",
@@ -640,6 +715,7 @@ export function ProspectsView() {
                 setEditorModalOpen(true);
               }}
               title="Edit contact"
+              disabled={!canUpdateContacts}
               className="cursor-pointer"
             >
               <Edit2 className="w-3 h-3 text-[var(--color-muted)]" />
@@ -652,6 +728,7 @@ export function ProspectsView() {
                 setDeleteModalOpen(true);
               }}
               title="Delete contact"
+              disabled={!canDeleteContacts}
               className="cursor-pointer text-[var(--color-muted)] hover:text-rose-500"
             >
               <Trash2 className="w-3 h-3" />
@@ -661,8 +738,15 @@ export function ProspectsView() {
         className: "text-right w-24",
       },
     ],
-    [prospects, selectedIds]
+    [prospects, selectedIds, orgCustomColumns]
   );
+
+  const displayedColumns = useMemo(() => {
+    if (!visibleColumnKeys) return columns;
+    return columns.filter(
+      (col) => col.key === "select" || col.key === "actions" || visibleColumnKeys.includes(col.key)
+    );
+  }, [columns, visibleColumnKeys]);
 
   return (
     <div className="space-y-4 text-left">
@@ -671,11 +755,99 @@ export function ProspectsView() {
         title="Prospect &amp; Contact Management"
         // description="Unified contact registry, custom attributes, Do-Not-Contact compliance, and AI calling integration."
         actions={
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 relative">
+            <div className="relative">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setColumnsMenuOpen((prev) => !prev)}
+                leftIcon={<SlidersHorizontal className="w-3.5 h-3.5" />}
+              >
+                Columns
+              </Button>
+              {columnsMenuOpen && (
+                <div className="absolute right-0 mt-2 w-72 rounded-lg bg-[var(--color-surface)] border border-[var(--color-border)] shadow-xl p-3 z-50 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-[var(--color-heading)] uppercase tracking-wider">
+                      Dashboard Columns
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setColumnsMenuOpen(false)}
+                      className="text-xs text-[var(--color-muted)] hover:text-[var(--color-heading)] cursor-pointer"
+                    >
+                      Done
+                    </button>
+                  </div>
+                  <div className="max-h-52 overflow-y-auto space-y-1.5 pr-1">
+                    {columns
+                      .filter((c) => c.key !== "select" && c.key !== "actions")
+                      .map((col) => {
+                        const isChecked = !visibleColumnKeys || visibleColumnKeys.includes(col.key);
+                        const labelText = typeof col.header === "string" ? col.header : col.key;
+                        return (
+                          <label
+                            key={col.key}
+                            className="flex items-center justify-between gap-2 text-xs text-[var(--color-heading)] py-1 px-1.5 rounded hover:bg-[var(--color-surface-muted)] cursor-pointer"
+                          >
+                            <span className="flex items-center gap-2 truncate">
+                              <input
+                                type="checkbox"
+                                checked={isChecked}
+                                onChange={() => {
+                                  const allKeys = columns
+                                    .filter((c) => c.key !== "select" && c.key !== "actions")
+                                    .map((c) => c.key);
+                                  const current = visibleColumnKeys ?? allKeys;
+                                  const next = isChecked
+                                    ? current.filter((k) => k !== col.key)
+                                    : [...current, col.key];
+                                  saveOrgColumnsConfig(orgCustomColumns, next);
+                                }}
+                                className="rounded border-[var(--color-border)] text-[var(--color-primary)]"
+                              />
+                              <span className="truncate">{labelText}</span>
+                            </span>
+                          </label>
+                        );
+                      })}
+                  </div>
+                  <div className="pt-2 border-t border-[var(--color-border)] space-y-1.5">
+                    <span className="text-[10px] font-semibold text-[var(--color-muted)] uppercase tracking-wider">
+                      Add Custom Column (Org-wide)
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={newColumnLabel}
+                        onChange={(e) => setNewColumnLabel(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            handleAddOrgCustomColumn(newColumnLabel);
+                          }
+                        }}
+                        placeholder="e.g. Birthdate, City..."
+                        className="flex-1 px-2 py-1 text-xs rounded border border-[var(--color-border)] bg-[var(--color-surface-muted)] text-[var(--color-heading)] focus:outline-none focus:border-[var(--color-primary)]"
+                      />
+                      <Button
+                        type="button"
+                        variant="primary"
+                        size="sm"
+                        onClick={() => handleAddOrgCustomColumn(newColumnLabel)}
+                      >
+                        Add
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
             <Button
               variant="outline"
               size="sm"
               onClick={handleExportCSV}
+              disabled={!canImportContacts}
               isLoading={isExporting}
               leftIcon={<Download className="w-3.5 h-3.5" />}
             >
@@ -685,6 +857,7 @@ export function ProspectsView() {
               variant="outline"
               size="sm"
               onClick={() => setImportModalOpen(true)}
+              disabled={!canImportContacts}
               leftIcon={<UploadCloud className="w-3.5 h-3.5" />}
             >
               Import
@@ -696,6 +869,7 @@ export function ProspectsView() {
                 setEditingProspect(null);
                 setEditorModalOpen(true);
               }}
+              disabled={!hasPermission(user, "contacts", "create")}
               leftIcon={<UserPlus className="w-3.5 h-3.5" />}
             >
               Add Contact
@@ -840,6 +1014,7 @@ export function ProspectsView() {
                 variant="outline"
                 size="sm"
                 onClick={() => setShowBulkGroupModal(true)}
+                disabled={!canUpdateContacts}
                 leftIcon={<Folder className="w-3 h-3 text-[var(--color-primary)]" />}
               >
                 Assign Group
@@ -848,20 +1023,15 @@ export function ProspectsView() {
                 variant="outline"
                 size="sm"
                 onClick={() => setShowBulkStatusModal(true)}
+                disabled={!canUpdateContacts}
               >
                 Change Status
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setShowBulkTagModal(true)}
-              >
-                Manage Tags
               </Button>
               <Button
                 variant="danger"
                 size="sm"
                 onClick={() => setShowBulkDeleteModal(true)}
+                disabled={!canDeleteContacts}
                 leftIcon={<Trash2 className="w-3 h-3" />}
               >
                 Delete ({selectedIds.length})
@@ -873,7 +1043,7 @@ export function ProspectsView() {
 
       {/* Main Data Table */}
       <DataTable
-        columns={columns}
+        columns={displayedColumns}
         data={prospects}
         isLoading={loading}
         emptyTitle="No contacts found"
@@ -921,6 +1091,8 @@ export function ProspectsView() {
         prospect={editingProspect}
         availableGroups={availableGroups}
         onSaved={() => loadProspects()}
+        orgCustomColumns={orgCustomColumns}
+        onAddCustomColumn={handleAddOrgCustomColumn}
       />
 
       <ProspectImportModal
@@ -1022,48 +1194,6 @@ export function ProspectsView() {
             </Button>
             <Button variant="primary" size="sm" isLoading={isBulkUpdatingStatus} disabled={isBulkUpdatingStatus} onClick={handleExecuteBulkStatus}>
               Apply Status
-            </Button>
-          </div>
-        </div>
-      </Modal>
-
-      {/* Bulk Tag Modal */}
-      <Modal
-        isOpen={showBulkTagModal}
-        onClose={() => {
-          if (isBulkUpdatingTags) return;
-          setShowBulkTagModal(false);
-        }}
-        title="Bulk Manage Tags"
-        maxWidth="sm"
-      >
-        <div className="space-y-3 text-xs text-left">
-          <p className="text-[var(--color-muted)]">
-            Add or remove tags for <strong>{selectedIds.length}</strong> selected contacts:
-          </p>
-          <div className="flex items-center gap-2">
-            <select
-              value={bulkTagAction}
-              onChange={(e) => setBulkTagAction(e.target.value as "add" | "remove")}
-              className="px-2.5 py-1.5 rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface)] text-xs"
-            >
-              <option value="add">Add Tags</option>
-              <option value="remove">Remove Tags</option>
-            </select>
-            <input
-              type="text"
-              placeholder="e.g. campaign_q3, priority"
-              value={bulkTagText}
-              onChange={(e) => setBulkTagText(e.target.value)}
-              className="flex-1 px-2.5 py-1.5 rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface)] text-xs"
-            />
-          </div>
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--color-border)]">
-            <Button variant="ghost" size="sm" disabled={isBulkUpdatingTags} onClick={() => setShowBulkTagModal(false)}>
-              Cancel
-            </Button>
-            <Button variant="primary" size="sm" isLoading={isBulkUpdatingTags} disabled={isBulkUpdatingTags} onClick={handleExecuteBulkTags}>
-              Apply Tags
             </Button>
           </div>
         </div>

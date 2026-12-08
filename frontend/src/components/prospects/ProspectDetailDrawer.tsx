@@ -31,6 +31,8 @@ import {
   Folder
 } from "lucide-react";
 
+import { useAuth } from "../../context/AuthContext";
+import { hasPermission } from "../../utils/permissions";
 interface ProspectDetailDrawerProps {
   isOpen: boolean;
   onClose: () => void;
@@ -63,6 +65,7 @@ export function ProspectDetailDrawer({
   onCall,
   onProspectUpdated,
 }: ProspectDetailDrawerProps) {
+  const { user } = useAuth();
   const [activeTab, setActiveTab] = useState<"overview" | "calls">("overview");
   const [calls, setCalls] = useState<any[]>([]);
   const [loadingCalls, setLoadingCalls] = useState(false);
@@ -210,6 +213,7 @@ export function ProspectDetailDrawer({
             <Button
               variant="outline"
               size="sm"
+              disabled={!hasPermission(user, "contacts", "update")}
               onClick={() => onEdit(prospect)}
               leftIcon={<Edit2 className="w-3.5 h-3.5" />}
             >
@@ -218,6 +222,7 @@ export function ProspectDetailDrawer({
             <Button
               variant="danger"
               size="sm"
+              disabled={!hasPermission(user, "contacts", "delete")}
               onClick={() => onDelete(prospect)}
               leftIcon={<Trash2 className="w-3.5 h-3.5" />}
             >

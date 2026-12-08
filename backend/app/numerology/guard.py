@@ -18,6 +18,14 @@ def is_plain_answer(agent_config: Any, latest_text: str) -> bool:
     return 0 < len((latest_text or "").split()) <= SHORT_ANSWER_WORDS
 
 
+def blocks_hangup(agent_config: Any, latest_text: str) -> bool:
+    """A numerology caller turn that holds a date piece is an answer to the date question, never a goodbye."""
+    if getattr(agent_config, "agent_entity_scope", None) != AGENT_SCOPE:
+        return False
+    from app.numerology.spoken_date import has_date_data
+    return has_date_data(latest_text or "")
+
+
 _BARE_NO_WORDS = {"નહીં", "નહિ", "ના", "નથી", "જી", "no", "nope", "nahi", "nahin", "नहीं", "नही", "ना", "जी"}
 _QUESTION_WORDS = ("શું", "કેમ", "ક્યારે", "ક્યાં", "કોણ", "કેવી", "કેટલા", "क्या", "क्यों", "कब", "कहाँ")
 _EDGE_PUNCT = " \t\r\n.,!?;:-–—…'\"“”‘’()।॥"

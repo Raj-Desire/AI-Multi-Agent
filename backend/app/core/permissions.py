@@ -11,7 +11,7 @@ FULL_PERMISSIONS: Dict[str, Dict[str, Any]] = {
         "export": True,
     },
     "agents": {
-        "view_scope": "all",   # "none" | "own" | "all"
+        "view": True,
         "create": True,
         "update": True,
         "delete": True,
@@ -23,7 +23,7 @@ FULL_PERMISSIONS: Dict[str, Dict[str, Any]] = {
         "delete": True,
     },
     "contacts": {
-        "view_scope": "all",   # "none" | "own" | "all"
+        "view": True,
         "create": True,
         "update": True,
         "delete": True,
@@ -39,9 +39,6 @@ FULL_PERMISSIONS: Dict[str, Dict[str, Any]] = {
         "view_scope": "all",   # "none" | "own" | "all"
         "outbound": True,
     },
-    "team": {
-        "view_users": True,
-    },
 }
 
 DEFAULT_USER_PERMISSIONS: Dict[str, Dict[str, Any]] = {
@@ -50,7 +47,7 @@ DEFAULT_USER_PERMISSIONS: Dict[str, Dict[str, Any]] = {
         "export": False,
     },
     "agents": {
-        "view_scope": "all",
+        "view": True,
         "create": True,
         "update": True,
         "delete": False,
@@ -62,7 +59,7 @@ DEFAULT_USER_PERMISSIONS: Dict[str, Dict[str, Any]] = {
         "delete": False,
     },
     "contacts": {
-        "view_scope": "all",
+        "view": True,
         "create": True,
         "update": True,
         "delete": False,
@@ -78,10 +75,11 @@ DEFAULT_USER_PERMISSIONS: Dict[str, Dict[str, Any]] = {
         "view_scope": "own",
         "outbound": True,
     },
-    "team": {
-        "view_users": False,
-    },
 }
+
+# Modules whose records have no per-user owner can only be allowed or blocked as a whole ("view"), never "own".
+# Older saved permissions used view_scope for them; "none" keeps meaning "blocked".
+_LEGACY_SCOPE_TO_VIEW = ("agents", "contacts")
 
 
 def resolve_user_permissions(user: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
@@ -91,6 +89,11 @@ def resolve_user_permissions(user: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
 
     resolved = deepcopy(DEFAULT_USER_PERMISSIONS)
     custom = user.get("permissions")
+    if isinstance(custom, dict):
+        for module in _LEGACY_SCOPE_TO_VIEW:
+            old = custom.get(module)
+            if isinstance(old, dict) and "view" not in old and old.get("view_scope") == "none":
+                custom = {**custom, module: {**old, "view": False}}
     if isinstance(custom, dict):
         for module, actions in custom.items():
             if module in resolved and isinstance(actions, dict):
@@ -136,3 +139,13 @@ def require_scope(module: str) -> Callable:
             )
         return scope
     return _checker
+
+
+def owns(user: Dict[str, Any], created_by_user_id: Any = None, created_by: Any = None) -> bool:
+    """True when a record was created by this user (matched by id, or by email for older records)."""
+    uid = user.get("id")
+    email = (user.get("email") or "").lower()
+    return bool(
+        (uid and created_by_user_id == uid)
+        or (email and isinstance(created_by, str) and created_by.lower() == email)
+    )

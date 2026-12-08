@@ -5,6 +5,7 @@ import { Badge } from "../ui/Badge";
 import { Prospect, AgentConfig, TwilioConfig, AvailableAgentsResponse } from "../../types";
 import { fetchApi } from "../../api-client";
 import { toast } from "sonner";
+import { isActiveAgent } from "../../utils/agentFilters";
 import {
   Bot,
   PhoneOutgoing,
@@ -60,7 +61,7 @@ export function ProspectCallModal({
         }
       }
 
-      const allAgents = [...(agentsRes.my_agents || []), ...(agentsRes.default_agents || [])];
+      const allAgents = [...(agentsRes.my_agents || []), ...(agentsRes.default_agents || [])].filter(isActiveAgent);
       setAvailableAgents(allAgents);
       if (allAgents.length > 0) {
         setSelectedAgentId(twRes?.default_agent_id || allAgents[0].agent_id);
@@ -197,11 +198,15 @@ export function ProspectCallModal({
               disabled={isDNC || isLoading}
               className="w-full px-2.5 py-1.5 rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface)] text-xs text-[var(--color-heading)] disabled:opacity-50"
             >
-              {availableAgents.map((agent) => (
-                <option key={agent.agent_id} value={agent.agent_id}>
-                  {agent.name} &mdash; {agent.role} ({agent.voice?.voice || "Standard Voice"})
-                </option>
-              ))}
+              {availableAgents.map((agent) => {
+                const label = `${agent.name} — ${agent.role}`;
+                const display = label.length > 48 ? `${label.slice(0, 45)}...` : label;
+                return (
+                  <option key={agent.agent_id} value={agent.agent_id} title={label}>
+                    {display}
+                  </option>
+                );
+              })}
             </select>
           </div>
         </div>

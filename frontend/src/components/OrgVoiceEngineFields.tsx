@@ -5,6 +5,7 @@ import { Input } from "./ui/Input";
 export interface OrgVoiceEngineValue {
   voiceEngine: "managed" | "custom";
   voiceAccess: VoiceAccessId;
+  creditPriority?: "credits_first" | "voice_agent_first";
   engineKey: string;
   ttsKey: string;
   importPlatform: boolean;
@@ -13,6 +14,7 @@ export interface OrgVoiceEngineValue {
 export const DEFAULT_ORG_VOICE: OrgVoiceEngineValue = {
   voiceEngine: "managed",
   voiceAccess: "both",
+  creditPriority: "credits_first",
   engineKey: "",
   ttsKey: "",
   importPlatform: false,
@@ -94,6 +96,33 @@ export function OrgVoiceEngineFields({ value, onChange }: { value: OrgVoiceEngin
         />
       )}
       <p className="text-[11px] text-[var(--color-muted)]">The organization cannot take calls until its keys are verified.</p>
+      {needsCartesiaKey && (
+        <div className="space-y-1.5 pt-1 border-t border-[var(--color-border)]/60">
+          <span className="block text-[11px] font-medium text-[var(--color-muted)]">
+            Credit Priority (Economy + Cartesia)
+          </span>
+          <div className="flex flex-wrap gap-4">
+            <label className="inline-flex items-center gap-2 text-xs text-[var(--color-heading)]">
+              <input
+                type="radio"
+                name="org-credit-priority"
+                checked={(value.creditPriority || "credits_first") === "credits_first"}
+                onChange={() => set({ creditPriority: "credits_first" })}
+              />
+              <span>Custom Pipeline First (auto-switch &lt; 500)</span>
+            </label>
+            <label className="inline-flex items-center gap-2 text-xs text-[var(--color-heading)]">
+              <input
+                type="radio"
+                name="org-credit-priority"
+                checked={value.creditPriority === "voice_agent_first"}
+                onChange={() => set({ creditPriority: "voice_agent_first" })}
+              />
+              <span>Voice Agent First</span>
+            </label>
+          </div>
+        </div>
+      )}
     </fieldset>
   );
 }

@@ -27,7 +27,7 @@ _USERS_LIST_CACHE: Dict[tuple, Tuple[List[Dict[str, Any]], float]] = {}
 USERS_LIST_TTL_SECONDS = 10.0
 
 # Columns the application needs from a user. The password hash is deliberately not in this list.
-_PUBLIC_COLUMNS = "c.id, c.username, c.email, c.role, c.organization_id, c.org_name, c.is_active, c.created_at, c.token_version"
+_PUBLIC_COLUMNS = "c.id, c.username, c.email, c.role, c.organization_id, c.org_name, c.is_active, c.created_at, c.token_version, c.permissions"
 
 
 def _sanitize(doc: Dict[str, Any]) -> Dict[str, Any]:
@@ -427,9 +427,9 @@ class UserRepository:
             _set("is_active", is_active)
         if permissions is not None:
             _set("permissions", permissions)
-            if is_active is False and target_user.get("is_active", True):
-                ops.append({"op": "incr", "path": "/token_version", "value": 1})  # revokes tokens already issued
-                updated["token_version"] = int(target_user.get("token_version", 0)) + 1
+        if is_active is False and target_user.get("is_active", True):
+            ops.append({"op": "incr", "path": "/token_version", "value": 1})  # revokes tokens already issued
+            updated["token_version"] = int(target_user.get("token_version", 0)) + 1
 
         if not ops:
             return updated

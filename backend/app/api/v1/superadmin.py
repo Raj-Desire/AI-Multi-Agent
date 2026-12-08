@@ -756,6 +756,138 @@ async def get_direct_twilio_usage(
     return res
 
 
+class CustomAgentSummaryResponse(BaseModel):
+    agent_id: str
+    organization_id: str
+    org_name: str
+    name: str
+    role: str
+    status: str
+    voice_engine: str
+    company_name: Optional[str] = None
+    description: Optional[str] = None
+
+
+class AssignAgentPayload(BaseModel):
+    source_agent_id: str = Field(..., min_length=1)
+    source_organization_id: str = Field(..., min_length=1)
+    target_organization_id: str = Field(..., min_length=1)
+    new_name: Optional[str] = Field(default=None, max_length=120)
+
+
+class AssignAgentResponse(BaseModel):
+    success: bool
+    agent_id: str
+    organization_id: str
+    name: str
+    status: str
+    knowledge_stripped: bool = True
+    message: str
+
+
+@router.get("/custom-agents", response_model=List[CustomAgentSummaryResponse])
+async def list_custom_agents(_: Dict[str, Any] = Depends(require_superadmin)):
+    """Lists all custom-built (organization-scoped) agents across all organizations."""
+    orgs = await UserRepository.list_organizations()
+    repo = AgentRepository()
+    results: List[CustomAgentSummaryResponse] = []
+    for org in orgs:
+        org_id = org["organization_id"]
+        org_name = org.get("org_name") or org_id
+        agents = await repo.list_by_org(org_id, include_global=False)
+        for ag in agents:
+            if (ag.scope or "").upper() == "GLOBAL":
+                continue
+            results.append(
+                CustomAgentSummaryResponse(
+                    agent_id=ag.agent_id,
+                    organization_id=ag.organization_id or org_id,
+                    org_name=org_name,
+                    name=ag.name,
+                    role=ag.role,
+                    status=ag.status,
+                    voice_engine=ag.voice_engine,
+                    company_name=ag.company_name,
+                    description=ag.description,
+                )
+            )
+    return results
+
+
+@router.post("/agents/assign", response_model=AssignAgentResponse)
+async def assign_custom_agent_to_organization(
+    payload: AssignAgentPayload,
+    current_user: Dict[str, Any] = Depends(require_superadmin),
+):
+    """
+    Clones a custom-built agent configuration into a target organization,
+    preserving all agent settings while stripping knowledge base documents and custom knowledge.
+    """
+    from datetime import datetime, timezone
+    from app.agents.configuration import AgentConfiguration
+
+    orgs = await UserRepository.list_organizations()
+    target_org = next((o for o in orgs if o["organization_id"] == payload.target_organization_id), None)
+    if not target_org:
+        raise HTTPException(status_code=404, detail=f"Target organization '{payload.target_organization_id}' not found.")
+
+    repo = AgentRepository()
+    source = await repo.get_by_id(payload.source_organization_id, payload.source_agent_id)
+    if not source:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Source agent '{payload.source_agent_id}' not found in organization '{payload.source_organization_id}'.",
+        )
+
+    if (source.scope or "").upper() == "GLOBAL":
+        raise HTTPException(
+            status_code=400,
+            detail="Only custom-built organization agents can be assigned. Global platform templates are already available to all organizations.",
+        )
+
+    new_agent_id = f"agt_{uuid.uuid4().hex[:10]}"
+    now = datetime.now(timezone.utc)
+    actor_id = current_user.get("user_id")
+
+    new_data = source.model_dump()
+    new_data["agent_id"] = new_agent_id
+    new_data["id"] = f"{payload.target_organization_id}_{new_agent_id}"
+    new_data["organization_id"] = payload.target_organization_id
+    new_data["owner_user_id"] = actor_id
+    new_data["created_by"] = actor_id
+    new_data["updated_by"] = actor_id
+    new_data["scope"] = "ORGANIZATION"
+    new_data["status"] = "ACTIVE"
+    new_data["version"] = 1
+    new_data["name"] = payload.new_name.strip() if payload.new_name and payload.new_name.strip() else source.name
+    new_data["created_at"] = now
+    new_data["updated_at"] = now
+
+    # Strip all knowledge base associations and custom knowledge
+    new_data["attached_document_ids"] = []
+    new_data["custom_knowledge"] = None
+    new_data["include_business_knowledge"] = False
+    new_data["knowledge_mode"] = "disabled"
+
+    cloned = AgentConfiguration.model_validate(new_data)
+    saved = await repo.save(
+        cloned,
+        change_summary=f"Assigned from {payload.source_organization_id}/{payload.source_agent_id} by superadmin",
+        created_by=actor_id,
+    )
+
+    return AssignAgentResponse(
+        success=True,
+        agent_id=saved.agent_id,
+        organization_id=payload.target_organization_id,
+        name=saved.name,
+        status=saved.status,
+        knowledge_stripped=True,
+        message=f"Agent '{saved.name}' assigned to '{target_org.get('org_name', payload.target_organization_id)}' without knowledge base.",
+    )
+
+
+
 @router.get("/plivo-account-balance")
 async def get_plivo_account_balance(
     _: Dict[str, Any] = Depends(require_superadmin),
@@ -849,6 +981,138 @@ async def purge_old_twilio_recordings(
     """
     res = await twilio_service.purge_recordings(org_id=organization_id, days=days)
     return res
+
+
+class CustomAgentSummaryResponse(BaseModel):
+    agent_id: str
+    organization_id: str
+    org_name: str
+    name: str
+    role: str
+    status: str
+    voice_engine: str
+    company_name: Optional[str] = None
+    description: Optional[str] = None
+
+
+class AssignAgentPayload(BaseModel):
+    source_agent_id: str = Field(..., min_length=1)
+    source_organization_id: str = Field(..., min_length=1)
+    target_organization_id: str = Field(..., min_length=1)
+    new_name: Optional[str] = Field(default=None, max_length=120)
+
+
+class AssignAgentResponse(BaseModel):
+    success: bool
+    agent_id: str
+    organization_id: str
+    name: str
+    status: str
+    knowledge_stripped: bool = True
+    message: str
+
+
+@router.get("/custom-agents", response_model=List[CustomAgentSummaryResponse])
+async def list_custom_agents(_: Dict[str, Any] = Depends(require_superadmin)):
+    """Lists all custom-built (organization-scoped) agents across all organizations."""
+    orgs = await UserRepository.list_organizations()
+    repo = AgentRepository()
+    results: List[CustomAgentSummaryResponse] = []
+    for org in orgs:
+        org_id = org["organization_id"]
+        org_name = org.get("org_name") or org_id
+        agents = await repo.list_by_org(org_id, include_global=False)
+        for ag in agents:
+            if (ag.scope or "").upper() == "GLOBAL":
+                continue
+            results.append(
+                CustomAgentSummaryResponse(
+                    agent_id=ag.agent_id,
+                    organization_id=ag.organization_id or org_id,
+                    org_name=org_name,
+                    name=ag.name,
+                    role=ag.role,
+                    status=ag.status,
+                    voice_engine=ag.voice_engine,
+                    company_name=ag.company_name,
+                    description=ag.description,
+                )
+            )
+    return results
+
+
+@router.post("/agents/assign", response_model=AssignAgentResponse)
+async def assign_custom_agent_to_organization(
+    payload: AssignAgentPayload,
+    current_user: Dict[str, Any] = Depends(require_superadmin),
+):
+    """
+    Clones a custom-built agent configuration into a target organization,
+    preserving all agent settings while stripping knowledge base documents and custom knowledge.
+    """
+    from datetime import datetime, timezone
+    from app.agents.configuration import AgentConfiguration
+
+    orgs = await UserRepository.list_organizations()
+    target_org = next((o for o in orgs if o["organization_id"] == payload.target_organization_id), None)
+    if not target_org:
+        raise HTTPException(status_code=404, detail=f"Target organization '{payload.target_organization_id}' not found.")
+
+    repo = AgentRepository()
+    source = await repo.get_by_id(payload.source_organization_id, payload.source_agent_id)
+    if not source:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Source agent '{payload.source_agent_id}' not found in organization '{payload.source_organization_id}'.",
+        )
+
+    if (source.scope or "").upper() == "GLOBAL":
+        raise HTTPException(
+            status_code=400,
+            detail="Only custom-built organization agents can be assigned. Global platform templates are already available to all organizations.",
+        )
+
+    new_agent_id = f"agt_{uuid.uuid4().hex[:10]}"
+    now = datetime.now(timezone.utc)
+    actor_id = current_user.get("user_id")
+
+    new_data = source.model_dump()
+    new_data["agent_id"] = new_agent_id
+    new_data["id"] = f"{payload.target_organization_id}_{new_agent_id}"
+    new_data["organization_id"] = payload.target_organization_id
+    new_data["owner_user_id"] = actor_id
+    new_data["created_by"] = actor_id
+    new_data["updated_by"] = actor_id
+    new_data["scope"] = "ORGANIZATION"
+    new_data["status"] = "ACTIVE"
+    new_data["version"] = 1
+    new_data["name"] = payload.new_name.strip() if payload.new_name and payload.new_name.strip() else source.name
+    new_data["created_at"] = now
+    new_data["updated_at"] = now
+
+    # Strip all knowledge base associations and custom knowledge
+    new_data["attached_document_ids"] = []
+    new_data["custom_knowledge"] = None
+    new_data["include_business_knowledge"] = False
+    new_data["knowledge_mode"] = "disabled"
+
+    cloned = AgentConfiguration.model_validate(new_data)
+    saved = await repo.save(
+        cloned,
+        change_summary=f"Assigned from {payload.source_organization_id}/{payload.source_agent_id} by superadmin",
+        created_by=actor_id,
+    )
+
+    return AssignAgentResponse(
+        success=True,
+        agent_id=saved.agent_id,
+        organization_id=payload.target_organization_id,
+        name=saved.name,
+        status=saved.status,
+        knowledge_stripped=True,
+        message=f"Agent '{saved.name}' assigned to '{target_org.get('org_name', payload.target_organization_id)}' without knowledge base.",
+    )
+
 
 
 class EscalationAlertConfigPayload(BaseModel):
@@ -970,6 +1234,138 @@ async def send_test_escalation_alert(
         raise HTTPException(status_code=400, detail=res.get("error", "Failed to dispatch email."))
 
     return res
+
+
+class CustomAgentSummaryResponse(BaseModel):
+    agent_id: str
+    organization_id: str
+    org_name: str
+    name: str
+    role: str
+    status: str
+    voice_engine: str
+    company_name: Optional[str] = None
+    description: Optional[str] = None
+
+
+class AssignAgentPayload(BaseModel):
+    source_agent_id: str = Field(..., min_length=1)
+    source_organization_id: str = Field(..., min_length=1)
+    target_organization_id: str = Field(..., min_length=1)
+    new_name: Optional[str] = Field(default=None, max_length=120)
+
+
+class AssignAgentResponse(BaseModel):
+    success: bool
+    agent_id: str
+    organization_id: str
+    name: str
+    status: str
+    knowledge_stripped: bool = True
+    message: str
+
+
+@router.get("/custom-agents", response_model=List[CustomAgentSummaryResponse])
+async def list_custom_agents(_: Dict[str, Any] = Depends(require_superadmin)):
+    """Lists all custom-built (organization-scoped) agents across all organizations."""
+    orgs = await UserRepository.list_organizations()
+    repo = AgentRepository()
+    results: List[CustomAgentSummaryResponse] = []
+    for org in orgs:
+        org_id = org["organization_id"]
+        org_name = org.get("org_name") or org_id
+        agents = await repo.list_by_org(org_id, include_global=False)
+        for ag in agents:
+            if (ag.scope or "").upper() == "GLOBAL":
+                continue
+            results.append(
+                CustomAgentSummaryResponse(
+                    agent_id=ag.agent_id,
+                    organization_id=ag.organization_id or org_id,
+                    org_name=org_name,
+                    name=ag.name,
+                    role=ag.role,
+                    status=ag.status,
+                    voice_engine=ag.voice_engine,
+                    company_name=ag.company_name,
+                    description=ag.description,
+                )
+            )
+    return results
+
+
+@router.post("/agents/assign", response_model=AssignAgentResponse)
+async def assign_custom_agent_to_organization(
+    payload: AssignAgentPayload,
+    current_user: Dict[str, Any] = Depends(require_superadmin),
+):
+    """
+    Clones a custom-built agent configuration into a target organization,
+    preserving all agent settings while stripping knowledge base documents and custom knowledge.
+    """
+    from datetime import datetime, timezone
+    from app.agents.configuration import AgentConfiguration
+
+    orgs = await UserRepository.list_organizations()
+    target_org = next((o for o in orgs if o["organization_id"] == payload.target_organization_id), None)
+    if not target_org:
+        raise HTTPException(status_code=404, detail=f"Target organization '{payload.target_organization_id}' not found.")
+
+    repo = AgentRepository()
+    source = await repo.get_by_id(payload.source_organization_id, payload.source_agent_id)
+    if not source:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Source agent '{payload.source_agent_id}' not found in organization '{payload.source_organization_id}'.",
+        )
+
+    if (source.scope or "").upper() == "GLOBAL":
+        raise HTTPException(
+            status_code=400,
+            detail="Only custom-built organization agents can be assigned. Global platform templates are already available to all organizations.",
+        )
+
+    new_agent_id = f"agt_{uuid.uuid4().hex[:10]}"
+    now = datetime.now(timezone.utc)
+    actor_id = current_user.get("user_id")
+
+    new_data = source.model_dump()
+    new_data["agent_id"] = new_agent_id
+    new_data["id"] = f"{payload.target_organization_id}_{new_agent_id}"
+    new_data["organization_id"] = payload.target_organization_id
+    new_data["owner_user_id"] = actor_id
+    new_data["created_by"] = actor_id
+    new_data["updated_by"] = actor_id
+    new_data["scope"] = "ORGANIZATION"
+    new_data["status"] = "ACTIVE"
+    new_data["version"] = 1
+    new_data["name"] = payload.new_name.strip() if payload.new_name and payload.new_name.strip() else source.name
+    new_data["created_at"] = now
+    new_data["updated_at"] = now
+
+    # Strip all knowledge base associations and custom knowledge
+    new_data["attached_document_ids"] = []
+    new_data["custom_knowledge"] = None
+    new_data["include_business_knowledge"] = False
+    new_data["knowledge_mode"] = "disabled"
+
+    cloned = AgentConfiguration.model_validate(new_data)
+    saved = await repo.save(
+        cloned,
+        change_summary=f"Assigned from {payload.source_organization_id}/{payload.source_agent_id} by superadmin",
+        created_by=actor_id,
+    )
+
+    return AssignAgentResponse(
+        success=True,
+        agent_id=saved.agent_id,
+        organization_id=payload.target_organization_id,
+        name=saved.name,
+        status=saved.status,
+        knowledge_stripped=True,
+        message=f"Agent '{saved.name}' assigned to '{target_org.get('org_name', payload.target_organization_id)}' without knowledge base.",
+    )
+
 
 
 

@@ -1,4 +1,5 @@
 import { VoiceLabel } from "../agent-creator/VoiceLabel";
+import { isActiveAgent } from "../../utils/agentFilters";
 import React, { useState, useEffect, useRef } from "react";
 import { Modal } from "../ui/Modal";
 import { Button } from "../ui/Button";
@@ -297,9 +298,10 @@ export function CampaignCreateWizardModal({
       // 1. Fetch Agents
       const agentsRes = await fetchApi<any[]>("/agents");
       if (Array.isArray(agentsRes)) {
-        setAgents(agentsRes);
-        if (agentsRes.length > 0) {
-          setSelectedAgentId(agentsRes[0].agent_id || agentsRes[0].id || "agt_receptionist_default");
+        const activeAgents = agentsRes.filter(isActiveAgent); // no draft / inactive agents in the picker
+        setAgents(activeAgents);
+        if (activeAgents.length > 0) {
+          setSelectedAgentId(activeAgents[0].agent_id || activeAgents[0].id || "agt_receptionist_default");
         }
       }
 

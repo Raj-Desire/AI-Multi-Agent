@@ -30,6 +30,8 @@ interface ProspectEditorModalProps {
   onSaved: (prospect: Prospect) => void;
   prospect?: Prospect | null;
   availableGroups?: string[];
+  orgCustomColumns?: { key: string; label: string }[];
+  onAddCustomColumn?: (label: string) => void;
 }
 
 const STATUS_OPTIONS: { value: ProspectStatus; label: string }[] = [
@@ -51,6 +53,8 @@ export function ProspectEditorModal({
   onSaved,
   prospect,
   availableGroups = [],
+  orgCustomColumns = [],
+  onAddCustomColumn,
 }: ProspectEditorModalProps) {
   const isEditing = Boolean(prospect);
 
@@ -71,6 +75,15 @@ export function ProspectEditorModal({
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   const [isSaving, setIsSaving] = useState(false);
+  const [customFields, setCustomFields] = useState<Record<string, any>>(prospect?.custom_fields || {});
+  const [newFieldLabel, setNewFieldLabel] = useState("");
+  const [showAddField, setShowAddField] = useState(false);
+
+  useEffect(() => {
+    setCustomFields(prospect?.custom_fields || {});
+    setNewFieldLabel("");
+    setShowAddField(false);
+  }, [prospect, isOpen]);
 
   // Click outside to close group dropdown
   useEffect(() => {
@@ -164,6 +177,10 @@ export function ProspectEditorModal({
       toast.error("Please enter a valid phone number with country code prefix.");
       return;
     }
+    if (finalPhone.replace(/\D/g, "").length > 15) {
+      toast.error("Phone number cannot exceed 15 digits (including ISD code).");
+      return;
+    }
 
     // Split name into first and last
     const nameParts = fullName.trim().split(" ");
@@ -186,7 +203,7 @@ export function ProspectEditorModal({
       status,
       group_name: groupTag.trim() || undefined,
       tags: parsedTags,
-      custom_fields: prospect?.custom_fields || {},
+      custom_fields: customFields,
     };
 
     try {
@@ -399,31 +416,20 @@ export function ProspectEditorModal({
             </div>
           </div>
 
-          {/* Row 2: Phone Number & Email Address */}
+          {/* Row 2: Company Name & Email Address */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
               <label className="text-xs font-semibold text-[var(--color-heading)] flex items-center gap-1.5">
-                <Phone className="w-3.5 h-3.5 text-[var(--color-primary)]" />
-                <span>Phone Number &amp; Prefix <span className="text-red-500">*</span></span>
+                <Building2 className="w-3.5 h-3.5 text-[var(--color-muted)]" />
+                <span>Company Name <span className="text-[10px] text-[var(--color-muted)] font-normal">(Optional)</span></span>
               </label>
-              <div className="flex items-center gap-1.5">
-                <CountryCodeSelect
-                  choice={countryChoice}
-                  customCode={customCountryCode}
-                  onChoiceChange={setCountryChoice}
-                  onCustomCodeChange={setCustomCountryCode}
-                  required={!phoneNumber.trim().startsWith("+")}
-                  selectClassName="max-w-[140px]"
-                />
-                <input
-                  type="tel"
-                  required
-                  placeholder="9876543210"
-                  value={phoneNumber}
-                  onChange={(e) => setPhoneNumber(e.target.value)}
-                  className="flex-1 min-w-0 px-3 py-2 text-xs rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] font-mono focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
-                />
-              </div>
+              <input
+                type="text"
+                placeholder="Apex Logistics"
+                value={company}
+                onChange={(e) => setCompany(e.target.value)}
+                className="w-full px-3 py-2 text-xs rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
+              />
             </div>
 
             <div className="space-y-1">
@@ -441,20 +447,58 @@ export function ProspectEditorModal({
             </div>
           </div>
 
-          {/* Row 3: Company Name & (Optional) Lead Status */}
+          {/* Row 3: Phone Number & (Optional) Lead Status */}
           <div className={`grid grid-cols-1 ${isEditing ? "sm:grid-cols-2" : ""} gap-3`}>
             <div className="space-y-1">
               <label className="text-xs font-semibold text-[var(--color-heading)] flex items-center gap-1.5">
-                <Building2 className="w-3.5 h-3.5 text-[var(--color-muted)]" />
-                <span>Company Name <span className="text-[10px] text-[var(--color-muted)] font-normal">(Optional)</span></span>
+                <Phone className="w-3.5 h-3.5 text-[var(--color-primary)]" />
+                <span>Phone Number &amp; Prefix <span className="text-red-500">*</span></span>
               </label>
-              <input
-                type="text"
-                placeholder="Apex Logistics"
-                value={company}
-                onChange={(e) => setCompany(e.target.value)}
-                className="w-full px-3 py-2 text-xs rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
-              />
+              <div className="flex items-center gap-1.5">
+                <CountryCodeSelect
+                  choice={countryChoice}
+                  customCode={customCountryCode}
+                  onChoiceChange={(c) => {
+                    setCountryChoice(c);
+                    const nextPrefix = c === "custom" ? customCountryCode : c;
+                    const pDigits = nextPrefix.replace(/\D/g, "").length;
+                    const maxLocal = Math.max(0, 15 - pDigits);
+                    if (phoneNumber.length > maxLocal) {
+                      setPhoneNumber((prev) => prev.slice(0, maxLocal));
+                    }
+                  }}
+                  onCustomCodeChange={(code) => {
+                    setCustomCountryCode(code);
+                    const pDigits = code.replace(/\D/g, "").length;
+                    const maxLocal = Math.max(0, 15 - pDigits);
+                    if (phoneNumber.length > maxLocal) {
+                      setPhoneNumber((prev) => prev.slice(0, maxLocal));
+                    }
+                  }}
+                  required={!phoneNumber.trim().startsWith("+")}
+                  selectClassName="max-w-[140px]"
+                />
+                <input
+                  type="tel"
+                  required
+                  placeholder="9876543210"
+                  maxLength={Math.max(0, 15 - (countryChoice === "custom" ? customCountryCode : countryChoice).replace(/\D/g, "").length)}
+                  value={phoneNumber}
+                  onChange={(e) => {
+                    const maxLocal = Math.max(0, 15 - (countryChoice === "custom" ? customCountryCode : countryChoice).replace(/\D/g, "").length);
+                    setPhoneNumber(e.target.value.slice(0, maxLocal));
+                  }}
+                  className="flex-1 min-w-0 px-3 py-2 text-xs rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] font-mono focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
+                />
+              </div>
+              {(() => {
+                const totalDigits = (countryChoice === "custom" ? customCountryCode : countryChoice).replace(/\D/g, "").length + phoneNumber.replace(/\D/g, "").length;
+                return (
+                  <p className={`text-[10px] mt-1 ${totalDigits >= 15 ? "text-amber-600 dark:text-amber-400 font-medium" : "text-[var(--color-muted)]"}`}>
+                    Max 15 digits allowed including ISD code ({totalDigits}/15)
+                  </p>
+                );
+              })()}
             </div>
 
             {/* Lead Status - Only shown when editing an existing contact */}
@@ -475,6 +519,108 @@ export function ProspectEditorModal({
               </div>
             )}
           </div>
+        </div>
+
+        {/* Custom Fields (Org-wide + Contact-specific) */}
+        <div className="pt-2 border-t border-[var(--color-border)]/70 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-[var(--color-heading)]">
+              Custom Fields
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowAddField((prev) => !prev)}
+              className="text-[11px] font-semibold text-[var(--color-primary)] hover:underline flex items-center gap-1 cursor-pointer"
+            >
+              <Plus className="w-3 h-3" />
+              Add Custom Field
+            </button>
+          </div>
+
+          {showAddField && (
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={newFieldLabel}
+                onChange={(e) => setNewFieldLabel(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    const lbl = newFieldLabel.trim();
+                    if (!lbl) return;
+                    const key = lbl.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+                    if (key) {
+                      setCustomFields((prev) => ({ ...prev, [key]: prev[key] ?? "" }));
+                      onAddCustomColumn?.(lbl);
+                    }
+                    setNewFieldLabel("");
+                    setShowAddField(false);
+                  }
+                }}
+                placeholder="Field name (e.g. Birthdate, City, Plan)..."
+                className="flex-1 px-2.5 py-1.5 text-xs rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface-muted)] text-[var(--color-heading)] focus:outline-none focus:border-[var(--color-primary)]"
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  const lbl = newFieldLabel.trim();
+                  if (!lbl) return;
+                  const key = lbl.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+                  if (key) {
+                    setCustomFields((prev) => ({ ...prev, [key]: prev[key] ?? "" }));
+                    onAddCustomColumn?.(lbl);
+                  }
+                  setNewFieldLabel("");
+                  setShowAddField(false);
+                }}
+              >
+                Add
+              </Button>
+            </div>
+          )}
+
+          {(() => {
+            const fieldMap = new Map<string, string>();
+            orgCustomColumns.forEach((c) => fieldMap.set(c.key, c.label));
+            Object.keys(customFields || {}).forEach((k) => {
+              if (!fieldMap.has(k)) {
+                fieldMap.set(k, k.replace(/_/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase()));
+              }
+            });
+            const entries = Array.from(fieldMap.entries());
+            if (entries.length === 0) {
+              return (
+                <p className="text-[11px] text-[var(--color-muted)]">
+                  No custom fields yet. Click "+ Add Custom Field" to add one for your organization.
+                </p>
+              );
+            }
+            return (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {entries.map(([key, label]) => (
+                  <div key={key} className="space-y-1">
+                    <label className="block text-[11px] font-medium text-[var(--color-muted)]">
+                      {label}
+                    </label>
+                    <input
+                      type="text"
+                      value={customFields?.[key] ?? ""}
+                      onChange={(e) =>
+                        setCustomFields((prev) => ({
+                          ...prev,
+                          [key]: e.target.value,
+                        }))
+                      }
+                      placeholder={`Enter ${label.toLowerCase()}...`}
+                      className="w-full px-3 py-1.5 text-xs rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface-muted)] text-[var(--color-heading)] focus:outline-none focus:border-[var(--color-primary)]"
+                    />
+                  </div>
+                ))}
+              </div>
+            );
+          })()}
         </div>
 
         {/* Footer Actions */}

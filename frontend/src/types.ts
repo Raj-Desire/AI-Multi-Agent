@@ -8,7 +8,7 @@ export interface UserPermissions {
     export?: boolean;
   };
   agents?: {
-    view_scope?: ViewScope;
+    view?: boolean;
     create?: boolean;
     update?: boolean;
     delete?: boolean;
@@ -20,7 +20,7 @@ export interface UserPermissions {
     delete?: boolean;
   };
   contacts?: {
-    view_scope?: ViewScope;
+    view?: boolean;
     create?: boolean;
     update?: boolean;
     delete?: boolean;
@@ -35,9 +35,6 @@ export interface UserPermissions {
   calls?: {
     view_scope?: ViewScope;
     outbound?: boolean;
-  };
-  team?: {
-    view_users?: boolean;
   };
 }
 

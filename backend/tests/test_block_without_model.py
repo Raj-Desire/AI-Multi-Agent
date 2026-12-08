@@ -213,7 +213,9 @@ def test_campaign_pauses_and_skips_dialling_without_burning_contacts(env, monkey
 
 def test_campaign_endpoints_refuse_start_resume_dial_now(env, monkeypatch):
     _patch_profile(monkeypatch, _profile("custom"))
+    from app.core.dependencies import get_current_user
     app.dependency_overrides[get_tenant_context] = lambda: _ctx("org_bw_ep")
+    app.dependency_overrides[get_current_user] = lambda: {"id": "u_bw", "role": "admin", "organization_id": "org_bw_ep"}
     try:
         c = TestClient(app)
         for path in ("start", "resume", "dial-now"):
@@ -221,6 +223,7 @@ def test_campaign_endpoints_refuse_start_resume_dial_now(env, monkeypatch):
             assert 400 <= res.status_code < 500 and BLOCKED_MESSAGE in res.text, (path, res.status_code, res.text)
     finally:
         app.dependency_overrides.pop(get_tenant_context, None)
+        app.dependency_overrides.pop(get_current_user, None)
 
 
 # ---------------------------------------------------------------- inbound

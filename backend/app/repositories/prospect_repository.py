@@ -188,13 +188,7 @@ class ProspectRepository:
 
             if status and status.strip() and status.lower() != "all":
                 target_status = status.strip().lower()
-                # Treat 'interested', 'qualified', and 'converted' as matching when filtering by 'interested'
-                if target_status == "interested":
-                    allowed_statuses = {"interested", "qualified", "converted"}
-                elif target_status in ("qualified", "converted"):
-                    allowed_statuses = {"qualified", "converted", "interested"}
-                else:
-                    allowed_statuses = {target_status}
+                allowed_statuses = {target_status}
 
                 filtered = [
                     p for p in filtered

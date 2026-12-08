@@ -6,6 +6,8 @@ import {
   CampaignPaginationResponse,
 } from "../../types";
 import { Button } from "../ui/Button";
+import { useAuth } from "../../context/AuthContext";
+import { hasPermission } from "../../utils/permissions";
 import { LoadingState } from "../ui/LoadingState";
 import { CampaignCreateWizardView } from "./CampaignCreateWizardView";
 import { CampaignDetailView } from "./CampaignDetailView";
@@ -37,6 +39,9 @@ interface CampaignsViewProps {
 }
 
 export function CampaignsView({ onEditorDirtyChange }: CampaignsViewProps) {
+  const { user } = useAuth();
+  const canCreateCampaign = hasPermission(user, "campaigns", "create");
+  const canUpdateCampaign = hasPermission(user, "campaigns", "update");
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [selectedCampaignId, setSelectedCampaignId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -342,6 +347,7 @@ export function CampaignsView({ onEditorDirtyChange }: CampaignsViewProps) {
             variant="primary"
             size="sm"
             onClick={() => setIsCreatingCampaign(true)}
+            disabled={!canCreateCampaign}
             className="bg-[var(--color-primary)] text-white shadow-xs"
           >
             {/* <Plus className="w-4 h-4 mr-1.5" /> */}
@@ -448,6 +454,7 @@ export function CampaignsView({ onEditorDirtyChange }: CampaignsViewProps) {
             variant="primary"
             size="sm"
             onClick={() => setIsCreatingCampaign(true)}
+            disabled={!canCreateCampaign}
             className="bg-[var(--color-primary)] text-white mt-2"
           >
             {/* <Plus className="w-4 h-4 mr-1.5" /> */}
@@ -542,7 +549,7 @@ export function CampaignsView({ onEditorDirtyChange }: CampaignsViewProps) {
                 </div>
 
                 {/* Right: Actions */}
-                <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
+                <div className={`flex items-center gap-1.5 shrink-0 ${canUpdateCampaign ? "" : "hidden"}`} onClick={(e) => e.stopPropagation()}>
                   {cmp.status === "draft" && (
                     <Button
                       variant="outline"

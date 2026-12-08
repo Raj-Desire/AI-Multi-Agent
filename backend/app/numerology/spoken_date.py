@@ -145,7 +145,7 @@ _HUNDRED_WORDS = {
 }
 _THOUSAND = {"હજાર", "હજારો"}
 _HUNDRED_MULT = {"સો"}
-_NEGATIVE = {"ના", "નહીં", "નહિ", "નહી", "નઈ", "નઇ", "ખોટું", "ખોટી", "ખોટો"}
+_NEGATIVE = {"ના", "નહીં", "નહિ", "નહી", "નઈ", "નઇ", "ખોટું", "ખોટી", "ખોટો", "no", "nope", "nahi", "nahin", "नहीं", "नही", "ना"}
 _FILLER = {
     "મારી", "મારું", "મારો", "મારા", "જન્મ", "જન્મતારીખ", "તારીખ", "તારીખે", "છે", "માં", "મહિનામાં", "મહિનો",
     "મહિના", "ને", "ની", "નો", "નું", "વર્ષ", "વર્ષમાં", "સાલ", "સાલમાં", "હું", "તમે", "જન્નત", "હા", "જી",
@@ -519,6 +519,23 @@ def has_date_data(spoken: str) -> bool:
     return any(kind in _DATA_KINDS for kind, _ in _groups(spoken or ""))
 
 
+def _caller_words(spoken: str, state: Dict[str, Any]) -> str:
+    """While the date is waiting for a yes or no, the caller's own latest words decide, not what the model passed.
+
+    The client stores each final caller transcript in state["last_caller_text"]. When it holds no date piece (a "no",
+    a "yes", a filler) the model's text is ignored: it may be resending the old, already confirmed date. A "no" is
+    used once, so it can never apply to a later turn. Without the key (other clients) nothing changes.
+    """
+    heard = state.get("last_caller_text")
+    if state.get("dob_status") != "confirm" or not isinstance(heard, str) or not heard.strip():
+        return spoken
+    if has_date_data(heard):
+        return spoken
+    if any(k == "neg" for k, _ in _groups(heard)):
+        state.pop("last_caller_text", None)  # the "no" is spent
+    return heard
+
+
 def understand(spoken: str, state: Dict[str, Any]) -> Dict[str, str]:
     """Reads what the caller said, merges it with earlier pieces in `state`, and says what to do next.
 
@@ -529,6 +546,7 @@ def understand(spoken: str, state: Dict[str, Any]) -> Dict[str, str]:
     piece, so one wrong part never makes the caller repeat everything.
     """
     parts = state.setdefault("dob_parts", _new_parts())
+    spoken = _caller_words(spoken, state)
     groups = _groups(spoken)
     has_data = any(k in ("num", "month", "mnum", "dnum", "year", "base", "full") for k, _ in groups)
     negative = any(k == "neg" for k, _ in groups)

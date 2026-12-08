@@ -5,6 +5,7 @@ import { AGENT_PURPOSES, AgentPurposeItem, SUPPORTED_LANGUAGES } from "./constan
 import { AgentConfig } from "../../types";
 import { fetchApi } from "../../api-client";
 import { toast } from "sonner";
+import { isActiveAgent } from "../../utils/agentFilters";
 
 interface Step1BasicsProps {
   agentData: AgentConfig;
@@ -166,11 +167,57 @@ export function Step1Basics({
     });
   }, [selectedChildIds, availableAgents, isOrchestratorMode]);
 
+  // Warn when the Orchestrator's voice cannot speak, or the recognizer cannot hear, a language its specialists use.
+  const [langOptions, setLangOptions] = useState<Array<{ code: string; label: string; selectable: boolean; reason: string | null }>>([]);
+  const orchVoice = (agentData as any).voice?.voice || "flux-hannah-en";
+  const orchProvider = (agentData as any).voice?.provider || "deepgram";
+  const orchPrimary = (agentData as any).language?.primary || (agentData as any).voice?.language || "en";
+  useEffect(() => {
+    if (!isOrchestratorMode) return;
+    let alive = true;
+    const query = new URLSearchParams({ voice: orchVoice, provider: orchProvider, language: orchPrimary });
+    fetchApi<any[]>(`/voice/multilingual-languages?${query}`)
+      .then((d) => alive && setLangOptions(Array.isArray(d) ? d : []))
+      .catch(() => alive && setLangOptions([]));
+    return () => {
+      alive = false;
+    };
+  }, [isOrchestratorMode, orchVoice, orchProvider, orchPrimary]);
+
+  const languageWarnings: string[] = (() => {
+    const cfg = (agentData as any).language;
+    if (!isOrchestratorMode || !cfg || langOptions.length === 0 || selectedChildIds.length === 0) return [];
+    const needed: string[] = [cfg.primary, ...(cfg.secondary || [])].filter(Boolean);
+    const multi = needed.length > 1;
+    const out: string[] = [];
+    for (const code of needed) {
+      const opt = langOptions.find((o) => o.code === code);
+      if (!opt || opt.selectable) continue;
+      if (opt.reason?.includes("cannot speak")) {
+        out.push(`The Orchestrator's voice cannot speak ${opt.label}. Choose a voice that supports ${opt.label} (for example a Sonic voice), or remove the ${opt.label} agent.`);
+      } else if (multi) {
+        out.push(`${opt.label} cannot be combined with the other languages for live listening, so callers speaking ${opt.label} may not be understood. Use agents that share one language, or remove the ${opt.label} agent.`);
+      }
+    }
+    return out;
+  })();
+
   const fetchAvailableAgents = async () => {
     setLoadingAgents(true);
     try {
       const data = await fetchApi<any[]>("/agents");
-      setAvailableAgents(Array.isArray(data) ? data : []);
+      // Draft and inactive agents are never offered as specialists.
+      const active = (Array.isArray(data) ? data : []).filter(isActiveAgent);
+      setAvailableAgents(active);
+      // A saved specialist that has since been switched off would be hidden yet still saved, with no way to remove it.
+      const activeIds = new Set(active.map((a: any) => a.agent_id));
+      setSelectedChildIds((prev) => {
+        const kept = prev.filter((id) => activeIds.has(id));
+        if (kept.length !== prev.length) {
+          toast.warning(`${prev.length - kept.length} selected agent(s) are no longer active and were removed from this Orchestrator. Save to apply.`);
+        }
+        return kept;
+      });
     } catch (e) {
       console.warn("Could not load agents for orchestrator:", e);
     } finally {
@@ -694,10 +741,11 @@ export function Step1Basics({
             key={`name-input-${shakeTriggerKey}`}
             ref={nameInputRef}
             type="text"
+            maxLength={50}
             value={agentData.name}
             onChange={(e) => {
               setHasUserEditedName(true);
-              setAgentData({ ...agentData, name: e.target.value });
+              setAgentData({ ...agentData, name: e.target.value.slice(0, 50) });
             }}
             placeholder={isOrchestratorMode ? "e.g., Hotel Concierge Hub, Front Desk Supervisor" : isCustomMode ? "e.g., VIP Support Assistant, Custom Inbound Specialist" : "e.g., Customer Follow-Up Agent, VIP Sales Closer"}
             className={`w-full h-9 px-3.5 text-xs bg-[var(--color-surface)] rounded-[var(--radius-main,0.375rem)] text-[var(--color-heading)] focus:outline-none font-medium shadow-2xs transition-all duration-200 border ${
@@ -712,6 +760,14 @@ export function Step1Basics({
               <span>Please enter an agent name before proceeding to the next step.</span>
             </p>
           )}
+          <div className="flex items-center justify-between mt-0.5">
+            <span className={`text-[10px] ${(agentData.name?.length || 0) >= 50 ? "text-amber-600 dark:text-amber-400 font-medium" : "text-[var(--color-muted)]"}`}>
+              Max 50 characters allowed
+            </span>
+            <span className={`text-[10px] ${(agentData.name?.length || 0) >= 50 ? "text-amber-600 dark:text-amber-400 font-medium" : "text-[var(--color-muted)]"}`}>
+              {agentData.name?.length || 0}/50
+            </span>
+          </div>
         </div>
 
         <div className="space-y-1.5">
@@ -864,6 +920,18 @@ export function Step1Basics({
                 </div>
               )}
             </div>
+
+            {languageWarnings.length > 0 && (
+              <div role="alert" className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 space-y-1.5">
+                <div className="flex items-center gap-1.5 text-[11px] font-bold text-amber-600">
+                  <AlertTriangle className="w-3.5 h-3.5" />
+                  <span>Language conflict with the selected agents</span>
+                </div>
+                {languageWarnings.map((w) => (
+                  <p key={w} className="text-[11px] text-[var(--color-muted)] leading-snug">{w}</p>
+                ))}
+              </div>
+            )}
 
             {/* Quick Search Filter */}
             {availableAgents.length > 4 && (

@@ -138,6 +138,7 @@ class VoiceCredentialsService:
         tts_key: Optional[str] = None,
         allow_org_edit: Optional[bool] = None,
         voice_engine: Optional[Literal["managed", "custom"]] = None,
+        credit_priority: Optional[Literal["credits_first", "voice_agent_first"]] = None,
         llm_endpoint: Optional[str] = None,
         llm_api_key: Optional[str] = None,
         llm_deployment: Optional[str] = None,
@@ -165,6 +166,9 @@ class VoiceCredentialsService:
         if allow_org_edit is not None:
             creds.allow_org_edit = allow_org_edit
             changed.append("allow_org_edit")
+        if credit_priority is not None:
+            creds.credit_priority = credit_priority
+            changed.append("credit_priority")
         engine_key = (engine_key or "").strip() or None
         tts_key = (tts_key or "").strip() or None
         if engine_key:

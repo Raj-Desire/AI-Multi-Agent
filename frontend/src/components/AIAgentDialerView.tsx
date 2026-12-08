@@ -693,8 +693,8 @@ export function AIAgentDialerView({
                   className="w-full h-10 text-xs px-3 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-[var(--radius-main,0.375rem)] text-[var(--color-heading)] focus:outline-none focus:border-[var(--color-primary)] font-medium"
                 >
                   {availableAgents.my_agents.map((a) => (
-                    <option key={`my_agent_${a.agent_id}`} value={a.agent_id}>
-                      {a.name}
+                    <option key={`my_agent_${a.agent_id}`} value={a.agent_id} title={a.name}>
+                      {a.name.length > 48 ? `${a.name.slice(0, 45)}...` : a.name}
                     </option>
                   ))}
                 </select>
@@ -705,7 +705,7 @@ export function AIAgentDialerView({
             {selectedAgent && (
               <div className="p-3 bg-[var(--color-surface-muted)] rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] text-xs space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="font-semibold text-[var(--color-heading)]">{selectedAgent.name}</span>
+                  <span className="font-semibold text-[var(--color-heading)] truncate max-w-[220px]" title={selectedAgent.name}>{selectedAgent.name}</span>
                   <span className="text-[10px] text-[var(--color-muted)]">{selectedAgent.role}</span>
                 </div>
                 <div className="grid grid-cols-2 gap-2 text-[11px]">
@@ -915,7 +915,7 @@ export function AIAgentDialerView({
           data={calls}
           isLoading={loading}
           loadingMessage="Loading AI agent call records..."
-          searchKey="to_number"
+          searchKey={["to_number", "from_number", "agent_name"]}
           searchPlaceholder="Search calls by phone number or agent name..."
           emptyTitle="No call records yet"
           emptyDescription="Place an outbound AI call to generate automated conversation logs."

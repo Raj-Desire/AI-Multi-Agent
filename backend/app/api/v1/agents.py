@@ -247,7 +247,7 @@ def get_agent_service() -> AgentService:
     return agent_service
 
 
-@router.get("", response_model=ApiResponse[List[AgentConfiguration]], dependencies=[Depends(require_scope("agents"))])
+@router.get("", response_model=ApiResponse[List[AgentConfiguration]], dependencies=[Depends(require_permission("agents", "view"))])
 async def list_agents(
     ctx: TenantContext = Depends(get_tenant_context),
     service: AgentService = Depends(get_agent_service)
@@ -326,7 +326,7 @@ async def update_agent(
     return ApiResponse.ok(saved)
 
 
-@router.post("/{agent_id}/activate", response_model=ApiResponse[AgentConfiguration])
+@router.post("/{agent_id}/activate", response_model=ApiResponse[AgentConfiguration], dependencies=[Depends(require_permission("agents", "update"))])
 async def activate_agent(
     agent_id: str,
     ctx: TenantContext = Depends(get_tenant_context),
@@ -337,7 +337,7 @@ async def activate_agent(
     return ApiResponse.ok(activated)
 
 
-@router.post("/{agent_id}/deactivate", response_model=ApiResponse[AgentConfiguration])
+@router.post("/{agent_id}/deactivate", response_model=ApiResponse[AgentConfiguration], dependencies=[Depends(require_permission("agents", "update"))])
 async def deactivate_agent(
     agent_id: str,
     ctx: TenantContext = Depends(get_tenant_context),
@@ -348,7 +348,7 @@ async def deactivate_agent(
     return ApiResponse.ok(deactivated)
 
 
-@router.post("/{agent_id}/archive", response_model=ApiResponse[AgentConfiguration])
+@router.post("/{agent_id}/archive", response_model=ApiResponse[AgentConfiguration], dependencies=[Depends(require_permission("agents", "update"))])
 async def archive_agent(
     agent_id: str,
     ctx: TenantContext = Depends(get_tenant_context),
@@ -359,7 +359,7 @@ async def archive_agent(
     return ApiResponse.ok(archived)
 
 
-@router.post("/{agent_id}/duplicate", response_model=ApiResponse[AgentConfiguration])
+@router.post("/{agent_id}/duplicate", response_model=ApiResponse[AgentConfiguration], dependencies=[Depends(require_permission("agents", "create"))])
 async def duplicate_agent(
     agent_id: str,
     ctx: TenantContext = Depends(get_tenant_context),
@@ -413,7 +413,7 @@ async def get_agent_versions(
     return ApiResponse.ok(versions)
 
 
-@router.post("/{agent_id}/rollback/{target_version}", response_model=ApiResponse[AgentConfiguration])
+@router.post("/{agent_id}/rollback/{target_version}", response_model=ApiResponse[AgentConfiguration], dependencies=[Depends(require_permission("agents", "update"))])
 async def rollback_agent_version(
     agent_id: str,
     target_version: int,
@@ -556,7 +556,7 @@ async def run_prompt_regression_test(
     ))
 
 
-@router.delete("/{agent_id}", response_model=ApiResponse[Dict[str, Any]])
+@router.delete("/{agent_id}", response_model=ApiResponse[Dict[str, Any]], dependencies=[Depends(require_permission("agents", "delete"))])
 async def delete_agent(
     agent_id: str,
     request: Request,

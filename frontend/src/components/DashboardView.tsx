@@ -46,6 +46,7 @@ function formatDuration(seconds: number) {
 export function DashboardView({ onNavigateSettings }: { onNavigateSettings: () => void }) {
   const { user } = useAuth();
   const [config, setConfig] = useState<TwilioConfig | null>(null);
+  const [telephonyNumbers, setTelephonyNumbers] = useState<{ number: string; provider: string }[]>([]);
   const [selectedFromNumber, setSelectedFromNumber] = useState("");
   const [toNumber, setToNumber] = useState("");
   const [prompt, setPrompt] = useState("");
@@ -88,23 +89,29 @@ export function DashboardView({ onNavigateSettings }: { onNavigateSettings: () =
   async function loadData() {
     try {
       setLoadingConfig(true);
-      const [twCfg, callList] = await Promise.all([
+      const [twCfg, callList, numbersList] = await Promise.all([
         fetchApi<TwilioConfig | null>("/twilio/configuration").catch(() => null),
         fetchApi<CallRecord[]>("/calls?type=simple").catch(() => []),
+        fetchApi<{ number: string; provider: string }[]>("/telephony/numbers").catch(() => []),
       ]);
 
       setConfig(twCfg);
       setCalls(callList);
+      setTelephonyNumbers(numbersList || []);
 
       if (twCfg?.phone_number) {
         const numbers = twCfg.phone_number.split(",").map((n) => n.trim()).filter(Boolean);
         if (numbers.length > 0) {
           setSelectedFromNumber(numbers[0]);
         }
+      } else if (numbersList && numbersList.length > 0) {
+        setSelectedFromNumber(numbers[0].number);
       }
 
       if (twCfg && twCfg.account_sid) {
         initializeWebRTCDevice();
+      } else if (numbersList && numbersList.length > 0) {
+        setDeviceStatusText("Ready");
       } else {
         setDeviceStatusText("Calling is not set up");
       }
@@ -425,7 +432,7 @@ export function DashboardView({ onNavigateSettings }: { onNavigateSettings: () =
       />
 
       {/* Notice when browser calling is not set up */}
-      {!loadingConfig && !config && (
+      {!loadingConfig && !config && telephonyNumbers.length === 0 && (
         <Alert type="warning">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
@@ -521,7 +528,7 @@ export function DashboardView({ onNavigateSettings }: { onNavigateSettings: () =
               <input
                 type="text"
                 disabled
-                value={availableFromNumbers[0] || config?.phone_number || "No numbers configured"}
+                value={selectedFromNumber || availableFromNumbers[0] || telephonyNumbers[0]?.number || config?.phone_number || "No numbers configured"}
                 className="w-full h-9 text-xs font-mono px-3 bg-[var(--color-surface-muted)] border border-[var(--color-border)] rounded-[var(--radius-main,0.375rem)] text-[var(--color-muted)] cursor-not-allowed"
               />
             )}

@@ -30,6 +30,8 @@ class CreateProspectRequest(BaseModel):
         digits = "".join(c for c in v if c.isdigit())
         if len(digits) < 7:
             raise ValueError("Phone number must contain at least 7 digits.")
+        if len(digits) > 15:
+            raise ValueError("Phone number must not exceed 15 digits.")
         return v.strip()
 
 

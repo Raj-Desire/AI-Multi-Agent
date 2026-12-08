@@ -19,8 +19,10 @@ import {
   DollarSign,
   PhoneCall,
   Coins,
-  ScrollText
+  ScrollText,
+  Bot
 } from "lucide-react";
+import { SuperAdminAssignAgentTab } from "./SuperAdminAssignAgentTab";
 import { Button } from "./ui/Button";
 import { Input } from "./ui/Input";
 import { Badge } from "./ui/Badge";
@@ -129,6 +131,7 @@ export const SuperAdminPanel: React.FC = () => {
           market: orgMarket,
           voice_engine: orgVoice.voiceEngine,
           voice_access: orgVoice.voiceAccess,
+          credit_priority: orgVoice.creditPriority || "credits_first",
           import_platform_keys: orgVoice.importPlatform,
           ...(orgVoice.engineKey ? { engine_key: orgVoice.engineKey } : {}),
           ...(orgVoice.voiceEngine === "custom" &&
@@ -580,6 +583,7 @@ export const SuperAdminPanel: React.FC = () => {
           { id: "cost_tracking", label: "Usage & Cost", icon: <DollarSign className="w-3.5 h-3.5 text-emerald-500" /> },
           { id: "twilio_usage", label: "Twilio", icon: <PhoneCall className="w-3.5 h-3.5 text-blue-500" /> },
           { id: "voice_rules", label: "Voice Rules", icon: <Sparkles className="w-3.5 h-3.5" /> },
+          { id: "assign_agent", label: "Assign Agent", icon: <Bot className="w-3.5 h-3.5 text-indigo-500" /> },
           { id: "activity_log", label: "Activity Log", icon: <ScrollText className="w-3.5 h-3.5" /> },
         ]}
         activeTab={activeTab}
@@ -678,6 +682,10 @@ export const SuperAdminPanel: React.FC = () => {
 
       {activeTab === "voice_rules" && (
         <SuperAdminVoiceRulesTab />
+      )}
+
+      {activeTab === "assign_agent" && (
+        <SuperAdminAssignAgentTab organizations={organizations} />
       )}
 
       {/* Provision Organization Modal */}

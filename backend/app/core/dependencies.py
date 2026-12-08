@@ -13,6 +13,8 @@ class TenantContext(BaseModel):
     email: str
     role: str
     org_name: Optional[str] = None
+    # Set for users limited to "Own Only": data readers then return only calls this user placed.
+    restrict_calls_to_user: Optional[str] = None
 
 async def authenticate_token(token: Optional[str]) -> Dict[str, Any]:
     """Verifies a bearer token and returns the active user; shared by REST dependencies and the preview WebSocket."""

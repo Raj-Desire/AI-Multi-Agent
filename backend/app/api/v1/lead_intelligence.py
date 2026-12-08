@@ -1,9 +1,9 @@
-from typing import Optional, List
+from typing import Optional, List, Dict, Any
 from datetime import datetime, timezone
 from pydantic import BaseModel, Field
 from fastapi import APIRouter, Depends, Query, Request, Response
 from app.services.activity_log_service import log_action
-from app.core.dependencies import TenantContext, get_tenant_context
+from app.core.dependencies import TenantContext, get_tenant_context, get_current_user
 from app.core.permissions import require_permission, require_scope
 from app.schemas.common import ApiResponse
 from app.schemas.lead_intelligence import (
@@ -34,6 +34,20 @@ def get_lead_service() -> LeadIntelligenceService:
     return service
 
 
+async def _scoped_ctx(
+    ctx: TenantContext = Depends(get_tenant_context),
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> TenantContext:
+    """Tenant context for every Lead Intelligence route: blocks "None" and narrows "Own Only" to the user's own calls."""
+    from app.core.permissions import get_scope
+    scope = get_scope(current_user, "lead_intelligence")
+    if scope == "none":
+        raise HTTPException(status_code=403, detail="Permission denied: access to lead_intelligence is disabled for your account.")
+    if scope == "own":
+        return ctx.model_copy(update={"restrict_calls_to_user": ctx.user_id})
+    return ctx
+
+
 def _enforce_lead_scope(scope: str, ctx: TenantContext, called_by: Optional[str]) -> Optional[str]:
     return ctx.user_id if scope == "own" else called_by
 
@@ -47,7 +61,7 @@ async def get_summary_kpis(
     campaign_id: Optional[str] = Query(None, description="Filter by campaign ID or 'all'"),
     agent_id: Optional[str] = Query(None, description="Filter by AI voice agent ID or 'all'"),
     called_by: Optional[str] = Query(None, description="Filter by the user who placed the calls (user id) or 'all'"),
-    ctx: TenantContext = Depends(get_tenant_context),
+    ctx: TenantContext = Depends(_scoped_ctx),
     scope: str = Depends(require_scope("lead_intelligence")),
     lead_svc: LeadIntelligenceService = Depends(get_lead_service)
 ):
@@ -76,7 +90,7 @@ async def get_lead_trends(
     campaign_id: Optional[str] = Query(None, description="Filter by campaign ID or 'all'"),
     agent_id: Optional[str] = Query(None, description="Filter by AI voice agent ID or 'all'"),
     called_by: Optional[str] = Query(None, description="Filter by the user who placed the calls (user id) or 'all'"),
-    ctx: TenantContext = Depends(get_tenant_context),
+    ctx: TenantContext = Depends(_scoped_ctx),
     lead_svc: LeadIntelligenceService = Depends(get_lead_service)
 ):
     """
@@ -103,7 +117,7 @@ async def get_outcome_distribution(
     campaign_id: Optional[str] = Query(None, description="Filter by campaign ID or 'all'"),
     agent_id: Optional[str] = Query(None, description="Filter by AI voice agent ID or 'all'"),
     called_by: Optional[str] = Query(None, description="Filter by the user who placed the calls (user id) or 'all'"),
-    ctx: TenantContext = Depends(get_tenant_context),
+    ctx: TenantContext = Depends(_scoped_ctx),
     lead_svc: LeadIntelligenceService = Depends(get_lead_service)
 ):
     """
@@ -126,7 +140,7 @@ async def get_campaign_performance(
     date_range: Optional[str] = Query("all", description="Preset: all, today, yesterday, 7d, 30d, this_month, last_month, custom"),
     custom_start: Optional[str] = Query(None, description="ISO timestamp for custom start date"),
     custom_end: Optional[str] = Query(None, description="ISO timestamp for custom end date"),
-    ctx: TenantContext = Depends(get_tenant_context),
+    ctx: TenantContext = Depends(_scoped_ctx),
     lead_svc: LeadIntelligenceService = Depends(get_lead_service)
 ):
     """
@@ -146,7 +160,7 @@ async def get_agent_performance(
     date_range: Optional[str] = Query("all", description="Preset: all, today, yesterday, 7d, 30d, this_month, last_month, custom"),
     custom_start: Optional[str] = Query(None, description="ISO timestamp for custom start date"),
     custom_end: Optional[str] = Query(None, description="ISO timestamp for custom end date"),
-    ctx: TenantContext = Depends(get_tenant_context),
+    ctx: TenantContext = Depends(_scoped_ctx),
     lead_svc: LeadIntelligenceService = Depends(get_lead_service)
 ):
     """
@@ -166,7 +180,7 @@ async def get_user_performance(
     date_range: Optional[str] = Query("all", description="Preset: all, today, yesterday, 7d, 30d, this_month, last_month, custom"),
     custom_start: Optional[str] = Query(None, description="ISO timestamp for custom start date"),
     custom_end: Optional[str] = Query(None, description="ISO timestamp for custom end date"),
-    ctx: TenantContext = Depends(get_tenant_context),
+    ctx: TenantContext = Depends(_scoped_ctx),
     lead_svc: LeadIntelligenceService = Depends(get_lead_service)
 ):
     """
@@ -204,7 +218,7 @@ async def list_leads(
     sort_by: str = Query("last_call_at", description="Sort field: last_call_at, lead_score, full_name, campaign_name, outcome, callback_datetime"),
     sort_order: str = Query("desc", description="Sort direction: asc or desc"),
     group_by: str = Query("contact", description="contact = one row per person (latest call); call = one row for every call"),
-    ctx: TenantContext = Depends(get_tenant_context),
+    ctx: TenantContext = Depends(_scoped_ctx),
     lead_svc: LeadIntelligenceService = Depends(get_lead_service)
 ):
     """
@@ -242,7 +256,7 @@ async def list_callbacks(
     campaign_id: Optional[str] = Query(None, description="Filter by campaign"),
     page: int = Query(1, ge=1, description="Page number"),
     page_size: int = Query(25, ge=1, le=10000, description="Page size"),
-    ctx: TenantContext = Depends(get_tenant_context),
+    ctx: TenantContext = Depends(_scoped_ctx),
     lead_svc: LeadIntelligenceService = Depends(get_lead_service)
 ):
     """
@@ -266,7 +280,7 @@ async def list_calendar_events(
     agent_id: Optional[str] = Query(None),
     type: Optional[str] = Query(None, pattern="^(meeting|callback)$"),
     status: Optional[str] = Query(None, pattern="^(scheduled|missed|cancelled)$"),
-    ctx: TenantContext = Depends(get_tenant_context),
+    ctx: TenantContext = Depends(_scoped_ctx),
 ):
     """Meetings and agreed call-backs for the caller's organization within a date range."""
     if start.tzinfo is None:
@@ -277,17 +291,22 @@ async def list_calendar_events(
         rows = await AppointmentService().list_range(ctx, start, end, campaign_id, agent_id, type, status)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    if ctx.restrict_calls_to_user:
+        mine = {c.id for c in await service._all_ai_calls(ctx)}
+        rows = [r for r in rows if r.get("call_id") in mine]
     return ApiResponse.ok(rows)
 
 
 @router.get("/calendar/{appointment_id}", response_model=ApiResponse[dict])
 async def get_calendar_event(
     appointment_id: str,
-    ctx: TenantContext = Depends(get_tenant_context),
+    ctx: TenantContext = Depends(_scoped_ctx),
 ):
     row = await AppointmentService().get(ctx, appointment_id)
     if not row:
         raise HTTPException(status_code=404, detail="Appointment not found.")
+    if ctx.restrict_calls_to_user and row.get("call_id") not in {c.id for c in await service._all_ai_calls(ctx)}:
+        raise HTTPException(status_code=403, detail="Permission denied: not your appointment.")
     return ApiResponse.ok(row)
 
 
@@ -299,10 +318,14 @@ class UpdateAppointmentStatusPayload(BaseModel):
 async def update_calendar_event_status(
     appointment_id: str,
     payload: UpdateAppointmentStatusPayload,
-    ctx: TenantContext = Depends(get_tenant_context),
+    ctx: TenantContext = Depends(_scoped_ctx),
 ):
     if payload.status not in ("completed", "scheduled", "cancelled"):
         raise HTTPException(status_code=400, detail="Invalid status. Must be 'completed', 'scheduled', or 'cancelled'.")
+    if ctx.restrict_calls_to_user:
+        existing = await AppointmentService().get(ctx, appointment_id)
+        if existing and existing.get("call_id") not in {c.id for c in await service._all_ai_calls(ctx)}:
+            raise HTTPException(status_code=403, detail="Permission denied: not your appointment.")
     row = await AppointmentService().update_status(ctx, appointment_id, payload.status)
     if not row:
         raise HTTPException(status_code=404, detail="Appointment not found.")
@@ -313,7 +336,7 @@ async def update_calendar_event_status(
 async def get_lead_detail(
     prospect_id: str,
     call_id: Optional[str] = Query(None, description="Show this call's score, summary and transcript"),
-    ctx: TenantContext = Depends(get_tenant_context),
+    ctx: TenantContext = Depends(_scoped_ctx),
     lead_svc: LeadIntelligenceService = Depends(get_lead_service)
 ):
     """
@@ -328,12 +351,16 @@ async def get_lead_detail(
 async def execute_lead_action(
     prospect_id: str,
     payload: LeadActionRequest,
-    ctx: TenantContext = Depends(get_tenant_context),
+    ctx: TenantContext = Depends(_scoped_ctx),
     lead_svc: LeadIntelligenceService = Depends(get_lead_service)
 ):
     """
     Updates lead CRM status, notes, callback schedule, tags, or assigned owner.
     """
+    if ctx.restrict_calls_to_user:
+        _, mine, _ = await lead_svc._get_all_org_data(ctx)
+        if prospect_id not in mine:
+            raise HTTPException(status_code=403, detail="Permission denied: you can only update leads from your own calls.")
     res = await lead_svc.execute_lead_action(ctx=ctx, prospect_id=prospect_id, payload=payload)
     return ApiResponse.ok(ProspectResponse.model_validate(res))
 
@@ -356,7 +383,7 @@ async def export_leads_csv(
     prospect_status: Optional[str] = Query(None),
     follow_up: Optional[str] = Query(None),
     only_high_value: Optional[bool] = Query(None),
-    ctx: TenantContext = Depends(get_tenant_context),
+    ctx: TenantContext = Depends(_scoped_ctx),
     lead_svc: LeadIntelligenceService = Depends(get_lead_service)
 ):
     """
@@ -398,7 +425,7 @@ async def get_cohort_analytics(
     custom_start: Optional[str] = Query(None, description="ISO timestamp for custom start date"),
     custom_end: Optional[str] = Query(None, description="ISO timestamp for custom end date"),
     campaign_id: Optional[str] = Query(None, description="Filter by campaign ID or 'all'"),
-    ctx: TenantContext = Depends(get_tenant_context),
+    ctx: TenantContext = Depends(_scoped_ctx),
     lead_svc: LeadIntelligenceService = Depends(get_lead_service)
 ):
     """
@@ -418,7 +445,7 @@ async def get_cohort_analytics(
 
 @router.get("/qualification-rules", response_model=ApiResponse[LeadQualificationRules])
 async def get_qualification_rules(
-    ctx: TenantContext = Depends(get_tenant_context),
+    ctx: TenantContext = Depends(_scoped_ctx),
     lead_svc: LeadIntelligenceService = Depends(get_lead_service)
 ):
     """
@@ -431,7 +458,7 @@ async def get_qualification_rules(
 @router.put("/qualification-rules", response_model=ApiResponse[LeadQualificationRules])
 async def update_qualification_rules(
     payload: LeadQualificationRules,
-    ctx: TenantContext = Depends(get_tenant_context),
+    ctx: TenantContext = Depends(_scoped_ctx),
     lead_svc: LeadIntelligenceService = Depends(get_lead_service)
 ):
     """
