@@ -564,6 +564,16 @@ def understand(spoken: str, state: Dict[str, Any]) -> Dict[str, str]:
         state.pop("confirmed_dob", None)
         return _reply(state, "restart")
 
+    if (
+        state.get("dob_status") == "need_year_tail"
+        and parts["base"] is not None and parts["day"] is not None and parts["month"] is not None
+        and groups == [("base", parts["base"])]
+    ):
+        # The agent asked "what comes after બે હજાર?" and the caller said just "બે હજાર" again: the round year itself
+        # (2000) is the answer, so asking the same question a third time would only loop.
+        parts["year"], parts["base"] = parts["base"], None
+        return _next(state, parts, False)
+
     before = dict(parts)
     ambiguous = False
     if has_data:
