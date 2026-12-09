@@ -21,6 +21,23 @@ def _load() -> Dict:
     return json.loads(_DATA.read_text(encoding="utf-8"))
 
 
+@lru_cache(maxsize=1)
+def _client_readings() -> Dict[str, str]:
+    path = _DATA.with_name("client_readings_gu.json")
+    return json.loads(path.read_text(encoding="utf-8"))["readings"]
+
+
+def client_reading(number: int) -> Optional[str]:
+    """The client's own paragraph for a weak Graha, or None."""
+    return _client_readings().get(str(number))
+
+
+def client_sentences(number: int) -> List[str]:
+    """The client's paragraph for a Graha as separate sentences."""
+    import re
+    return [x.strip() for x in re.split(r"(?<=[.])\s+", client_reading(number) or "") if x.strip()]
+
+
 def graha_name(number: int) -> str:
     return _load()["grahas"][str(number)]["graha"]
 

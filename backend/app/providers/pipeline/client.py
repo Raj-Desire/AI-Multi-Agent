@@ -45,7 +45,7 @@ APOLOGY_LINE = "માફ કરજો, થોડી વાર લાગે છ�
 TOOL_LIMIT_LINE = "માફ કરજો, હમણાં એ થઈ શકતું નથી. બીજું કંઈ મદદ કરું?"
 MAX_TOOL_ROUNDS = 4
 MAX_REPLY_TOKENS = 400
-FILLER_LINE = "એક ક્ષણ, હું જોઉં છું."
+FILLER_LINE = ""  # no "one moment" line is ever spoken: the caller hears nothing until the real reply
 LLM_FIRST_TOKEN_TIMEOUT_S = 4.0  # with the silence watchdog, keeps the worst-case silence under 6 s
 UTTERANCE_END_SILENCE_MS = 1000
 DATE_FUNCTION = "parse_birth_date"
@@ -524,6 +524,8 @@ class PipelineVoiceClient:
 
     async def _watchdog(self, turn: _Speaker, turn_task: Optional[asyncio.Task]) -> None:
         """Speaks one short filler line when the turn has produced no audio for a while."""
+        if not FILLER_LINE:
+            return
         await self._sleep(self._watchdog_s)
 
         def still_silent() -> bool:
@@ -790,7 +792,7 @@ class PipelineVoiceClient:
         """First tool round with nothing said yet: speak one short line now, in parallel with the tool and the model's
         next request, instead of leaving the caller in silence for the extra model round."""
         turn = _speaker.get()
-        if not self._tool_hold_line or turn is None or turn.audio or turn.hold_task is not None:
+        if not FILLER_LINE or not self._tool_hold_line or turn is None or turn.audio or turn.hold_task is not None:
             return
         logger.info("[Economy] tool round started (%s): holding the line", ", ".join(c.name for c in calls))
         turn.hold_task = self._spawn_speech(

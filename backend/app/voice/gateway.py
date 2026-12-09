@@ -18,7 +18,7 @@ from app.voice.pronunciation_normalizer import PronunciationNormalizer
 from app.voice.greeting_cache import greeting_audio_cache
 from app.models.voice_credentials import VoiceCredentialsMissing
 from app.voice_stack.client_factory import (
-    BLOCKED_MESSAGE, BLOCKED_OUTCOME, backchannel_allowed, build_voice_client, economy_blocked_reason, engine_of, filler_behavior, select_voice_engine,
+    BLOCKED_MESSAGE, BLOCKED_OUTCOME, backchannel_allowed, blocked_message, build_voice_client, economy_blocked_reason, engine_of, filler_behavior, select_voice_engine,
 )
 from app.voice_stack.resolver import resolve_voice_profile
 from app.providers.deepgram.configuration import DeepgramAgentContext
@@ -424,7 +424,14 @@ async def run_voice_stream(websocket: WebSocket, provider: TelephonyProvider):
         if waiting_line_played or waiting_line_audio_args is None or deepgram_client is None:
             return
         from app.numerology.guard import asked_to_confirm_date, is_confirmation_yes
-        last_agent_line = next((t.get("content", "") for t in reversed(live_transcript_turns[:-1]) if t.get("role") == "assistant"), "")
+        # The read-back can arrive as several short turns ("...છે," then "બરાબર?"): judge everything the agent said
+        # since the caller last spoke, not only its final fragment.
+        parts: list = []
+        for t in reversed(live_transcript_turns[:-1]):
+            if t.get("role") != "assistant":
+                break
+            parts.append(t.get("content", ""))
+        last_agent_line = " ".join(reversed(parts))
         if not (is_confirmation_yes(caller_text) and asked_to_confirm_date(last_agent_line)):
             return
         text, provider, wait_org_id, tts_engine, _endpoint = waiting_line_audio_args
@@ -888,7 +895,7 @@ async def run_voice_stream(websocket: WebSocket, provider: TelephonyProvider):
         if session:
             session.last_error = f"Voice engine: {message}"[:500]
 
-    async def reconnect_engine() -> bool:
+    async def reconnect_engine(start_greeting: Optional[str] = None) -> bool:
         """One quick attempt to bring a dropped voice engine back, carrying the conversation so far.
 
         The connection can be cut from the far side without any error message. Starting a new session with the
@@ -900,10 +907,15 @@ async def run_voice_stream(websocket: WebSocket, provider: TelephonyProvider):
         engine_reconnects += 1
         old_client = deepgram_client
         try:
+            # Resolve again: when the speech account just ran out of credits, this now picks the voice agent.
+            try:
+                retry_profile = await resolve_voice_profile(org_id)
+            except Exception:
+                retry_profile = voice_profile
             new_client = await build_voice_client(
                 org_id,
-                profile=voice_profile,
-                engine=select_voice_engine(voice_profile, agent_config),
+                profile=retry_profile,
+                engine=select_voice_engine(retry_profile, agent_config),
                 on_audio=handle_deepgram_audio,
                 on_event=handle_deepgram_event,
                 on_transcript=handle_transcript,
@@ -919,8 +931,12 @@ async def run_voice_stream(websocket: WebSocket, provider: TelephonyProvider):
                 for t in live_transcript_turns if t.get("role") in ("user", "assistant") and t.get("content")
             ]
             deepgram_settings.agent.greeting = None
-            deepgram_settings.agent.context = DeepgramAgentContext(messages=history[-24:])
-            await new_client.connect_and_configure(settings=deepgram_settings, greeting=None)
+            if not history:
+                deepgram_settings.agent.context = None
+            else:
+                deepgram_settings.agent.context = DeepgramAgentContext(messages=history[-24:])
+            if (await new_client.connect_and_configure(settings=deepgram_settings, greeting=start_greeting)) is False:
+                raise ConnectionError("the replacement voice engine did not start")
             deepgram_client = new_client
             try:
                 await old_client.close()
@@ -1332,12 +1348,13 @@ async def run_voice_stream(websocket: WebSocket, provider: TelephonyProvider):
                     break
 
                 # Safety net: an Economy organization without its own language model settings never gets a client or a greeting
-                if economy_blocked_reason(voice_profile):
-                    logger.warning("[VoiceGateway] Voice plan setup incomplete for this organization; ending call without an agent")
+                _blocked = economy_blocked_reason(voice_profile)
+                if _blocked:
+                    logger.warning("[VoiceGateway] No voice engine can take this call (%s); ending call without an agent", _blocked)
                     if session:
                         session.outcome = BLOCKED_OUTCOME
-                        session.last_error = BLOCKED_MESSAGE
-                        session.error_type = "model_setup_incomplete"
+                        session.last_error = blocked_message(_blocked)
+                        session.error_type = _blocked
                     for pending in (twilio_cfg_task, credit_limit_task):
                         pending.cancel()
                     try:
@@ -1577,15 +1594,29 @@ async def run_voice_stream(websocket: WebSocket, provider: TelephonyProvider):
                             getattr(agent_config, "pronunciation_rules", None)
                         ) if raw_greeting else None
                     startup_timing["handshake_begin"] = time.perf_counter()
-                    await deepgram_client.connect_and_configure(
+                    _started = await deepgram_client.connect_and_configure(
                         settings=deepgram_settings,
                         greeting=norm_greeting
                     )
+                    if _started is False:
+                        # The engine refused to start (for example its balance is empty and it was flagged). Switch to the
+                        # other engine once, with the same greeting, instead of leaving the caller in silence.
+                        engine_reconnects = 0
+                        if not await reconnect_engine(start_greeting=norm_greeting):
+                            raise ConnectionError("no voice engine could start")
                     startup_timing["handshake_done"] = time.perf_counter()
                     handshake_ms = (startup_timing["handshake_done"] - startup_timing["handshake_begin"]) * 1000.0
                     session.latest_latency.deepgram_connection_time_ms = round(handshake_ms, 1)
                     logger.info(f"[VoiceGateway:Startup] Voice Engine handshake (connect + settings applied) took {handshake_ms:.0f}ms")
                     logger.info("[VoiceGateway] Deepgram Voice Agent successfully connected and ready.")
+                    # Economy + Cartesia voices: get the voice agent's tools and agent ready now, so a later switch to it
+                    # (when the speech credits run out) starts at once instead of setting everything up mid-call.
+                    if getattr(voice_profile, "voice_engine", "managed") == "custom" and getattr(voice_profile, "tts_key", None)                             and getattr(voice_profile, "voice_access", "both") in ("cartesia", "both")                             and getattr(deepgram_settings.agent.speak.provider, "type", "") == "cartesia":
+                        from app.providers.cartesia import agent_api as _cartesia_agent_api
+                        asyncio.create_task(_cartesia_agent_api.warm(
+                            voice_profile.tts_key, _cartesia_agent_api.all_functions(),
+                            getattr(deepgram_settings.agent.speak.provider, "language", None) or "gu",
+                        ))
                     from app.numerology.tools import seed_meeting_schedule
                     seed_meeting_schedule(getattr(deepgram_client, "numerology_state", None), agent_config, business_profile)
                     if getattr(agent_config, "agent_entity_scope", None) == "numerology_named_reading":

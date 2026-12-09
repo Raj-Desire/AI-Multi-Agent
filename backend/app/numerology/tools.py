@@ -4,6 +4,7 @@ Error texts stay vendor-neutral because the model may repeat them to the caller.
 """
 
 import json
+import random
 import time
 from typing import Any, Dict
 
@@ -59,7 +60,7 @@ NUMEROLOGY_FUNCTIONS = [
 
 # Spoken by the call itself, from pre-rendered audio, the moment the caller confirms the date (see the gateway), so the
 # caller hears it at once instead of after the model's thinking time. The agent never says it.
-WAITING_LINE = "હું તમારી જન્મતારીખ જોઉં છું, એક મિનિટ ચાલુ રાખજો…"
+WAITING_LINE = "અમે Numerology અનુસાર તમારી Birthday ચેક કરી રહ્યા છીએ."
 
 NAMED_READING_FUNCTION = {
     "name": "calculate_graha_reading",
@@ -168,7 +169,19 @@ def _named_reading(result: Any, state: Dict[str, Any]) -> Dict[str, Any]:
         return picked[0].text_gu
 
     chosen = result.missing[:MAX_NAMED_GRAHAS]
-    reading = [{"graha": knowledge.graha_name(n), "point": p} for n in chosen if (p := take(n))]
+    # One randomly chosen sentence of the client's paragraph per Graha (never the whole paragraph, which sounds like a
+    # lecture). The rest of that paragraph is kept for when the caller asks about that Graha (run_get_traits).
+    spoken = state.setdefault("spoken_sentences", {})
+    reading = []
+    for n in chosen:
+        sentences = knowledge.client_sentences(n)
+        if sentences:
+            point = random.choice(sentences)
+            spoken[n] = {point}
+            # Sentence 1 already says which Graha is weak; the others do not.
+            reading.append({"graha": knowledge.graha_name(n), "point": point, "names_graha": point == sentences[0]})
+        elif (p := take(n)):
+            reading.append({"graha": knowledge.graha_name(n), "point": p, "names_graha": False})
     more = [{"graha": knowledge.graha_name(n), "point": p} for n in chosen if (p := take(n))]
     out = {"graha_reading": reading, "more_points": more}
     state["named_reading"] = (result.dob, out)
@@ -221,6 +234,13 @@ def run_get_traits(raw_args: Any, state: Dict[str, Any]) -> str:
         return "That is not one of the nine Grahas. Ask the caller which Graha they mean."
     if number not in result.missing:
         return "That number is present in the chart, and there is no approved note for it. Offer the specialist."
+    if state.get("named_reading") and knowledge.client_sentences(number):
+        done = state.setdefault("spoken_sentences", {}).setdefault(number, set())
+        rest = [x for x in knowledge.client_sentences(number) if x not in done]
+        if not rest:
+            return "You have already told the caller everything about this Graha. Offer the meeting with the specialist."
+        done.update(rest)
+        return json.dumps({"graha": knowledge.graha_name(number), "remaining_description": rest}, ensure_ascii=False)
     used = state.setdefault("used", set())
     used_texts = state.setdefault("used_texts", set())
     traits = knowledge.pick_traits(number, used, count=_count(raw_args), exclude_texts=used_texts)

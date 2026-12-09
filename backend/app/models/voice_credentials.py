@@ -86,6 +86,8 @@ class ResolvedVoiceProfile(BaseModel):
     voice_engine: Literal["managed", "custom"] = "managed"
     credit_priority: CreditPriority = "credits_first"
     tts_credits_remaining: Optional[int] = None
+    # False while the Cartesia voice agent's own balance is known to be empty (so it cannot take calls)
+    cartesia_agent_usable: bool = True
     # The organization's own language model settings, decrypted in memory only. Never log or return them.
     llm_endpoint: Optional[str] = None
     llm_api_key: Optional[str] = Field(None, repr=False)

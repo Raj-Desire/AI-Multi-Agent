@@ -67,11 +67,16 @@ class VoiceCredentialResolver:
         voice_access: str = "both",
     ) -> ResolvedVoiceProfile:
         custom = custom_pipeline_default_enabled() if custom_allowed is None else custom_allowed
+        from app.voice_stack import cartesia_credit_guard
+
+        platform_tts_key = (os.getenv("CARTESIA_API_KEY") or "").strip() or None
         return ResolvedVoiceProfile(
             tts_engine=tts_engine,
             voice_access=voice_access,  # type: ignore[arg-type]
             engine_key=(os.getenv("DEEPGRAM_API_KEY") or "").strip(),
-            tts_key=(os.getenv("CARTESIA_API_KEY") or "").strip() or None,
+            tts_key=platform_tts_key,
+            tts_credits_remaining=cartesia_credit_guard.speech_remaining_for(platform_tts_key),
+            cartesia_agent_usable=cartesia_credit_guard.agent_usable_for(platform_tts_key),
             source="platform",
             billed_to="platform",
             custom_pipeline_allowed=custom,
@@ -102,11 +107,17 @@ class VoiceCredentialResolver:
         needs_tts_key = creds.voice_engine == "custom" and creds.voice_access in ("cartesia", "both")
         if needs_tts_key and require_tts and not tts_key:
             raise VoiceCredentialsMissing(_NOT_CONFIGURED)
+        from app.voice_stack import cartesia_credit_guard
+
         return ResolvedVoiceProfile(
             tts_engine=creds.tts_engine,
             voice_access=creds.voice_access,
             engine_key=engine_key,
             tts_key=tts_key,
+            # Cartesia's balance cannot be read with a voice key, so "0" means "this account just refused speech for
+            # lack of credits" (see cartesia_credit_guard): the voice agent, billed from its own balance, takes over.
+            tts_credits_remaining=cartesia_credit_guard.speech_remaining_for(tts_key),
+            cartesia_agent_usable=cartesia_credit_guard.agent_usable_for(tts_key),
             source="own",
             billed_to="org_own_key",
             custom_pipeline_allowed=creds.voice_engine == "custom",

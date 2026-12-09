@@ -96,6 +96,12 @@ def estimate_call_cost(provider: str, to_number: str, duration_seconds: int, dir
 MANAGED_AGENT_PER_MINUTE = 0.056       # env COST_MANAGED_AGENT_PER_MIN
 CUSTOM_STT_PER_MINUTE = 0.0077         # env COST_CUSTOM_STT_PER_MIN
 CUSTOM_LLM_PER_MINUTE = 0.005          # env COST_CUSTOM_LLM_PER_MIN
+# cartesia_voice_agent: Cartesia's managed agent bills $0.03 per minute of agent calling (speech recognition and speech
+#   are included; https://www.cartesia.ai/pricing). The language model is billed separately by Cartesia and its rate
+#   depends on the model chosen, so it is an environment-set estimate (default 0 until set). Our own phone line is
+#   costed as telephony. The speech credits are NOT used on this route.
+CARTESIA_AGENT_PER_MINUTE = 0.03       # env COST_CARTESIA_AGENT_PER_MIN
+CARTESIA_LLM_PER_MINUTE = 0.0          # env COST_CARTESIA_LLM_PER_MIN
 
 
 def _rate(env_name: str, default: float) -> float:
@@ -110,8 +116,8 @@ def engine_cost_per_minute(engine: Optional[str]) -> Dict[str, float]:
     """USD per minute for a voice engine ("custom", "cartesia_voice_agent", or "managed"); anything else uses the managed rates."""
     if engine == "cartesia_voice_agent":
         stt = 0.0
-        agent = _rate("COST_CARTESIA_AGENT_PER_MIN", 0.0)
-        llm = 0.0
+        agent = _rate("COST_CARTESIA_AGENT_PER_MIN", CARTESIA_AGENT_PER_MINUTE)
+        llm = _rate("COST_CARTESIA_LLM_PER_MIN", CARTESIA_LLM_PER_MINUTE)
     elif engine == "custom":
         stt = _rate("COST_CUSTOM_STT_PER_MIN", CUSTOM_STT_PER_MINUTE)
         agent = 0.0
@@ -223,8 +229,18 @@ class CostCalculatorService:
 
         tts_cost = (tts_characters / 1000.0) * tts_rate
 
-        # Total Cost to platform
-        total_cost = telephony_cost + stt_cost + llm_cost + tts_cost
+        if (getattr(call, "voice_engine", None) or "") == "cartesia_voice_agent":
+            # The voice agent bills per minute, all-in: no separate speech-to-text, speech characters or model tokens here.
+            rates_pm = engine_cost_per_minute("cartesia_voice_agent")
+            stt_cost = 0.0
+            tts_cost = 0.0
+            llm_cost = actual_minutes * rates_pm["llm_per_minute"]
+            agent_cost = actual_minutes * rates_pm["agent_per_minute"]
+            total_cost = telephony_cost + agent_cost + llm_cost
+        else:
+            agent_cost = 0.0
+            # Total Cost to platform
+            total_cost = telephony_cost + stt_cost + llm_cost + tts_cost
 
         # Suggested billable charge to tenant
         suggested_billed = total_cost * DEFAULT_BILLING_MARKUP
@@ -247,6 +263,7 @@ class CostCalculatorService:
             "stt_cost": round(stt_cost, 5),
             "llm_cost": round(llm_cost, 5),
             "tts_cost": round(tts_cost, 5),
+            "agent_cost": round(agent_cost, 5),
             "total_cost": round(total_cost, 4),
             "suggested_billed": round(suggested_billed, 4),
             "margin": round(suggested_billed - total_cost, 4),
