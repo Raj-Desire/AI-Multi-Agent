@@ -1,12 +1,9 @@
 import { AuthUser, UserPermissions, ViewScope } from "../types";
 
 export const DEFAULT_USER_PERMISSIONS: Required<UserPermissions> = {
-  lead_intelligence: { view_scope: "own", export: false },
+  lead_intelligence: { view_scope: "own" },
   agents: { view: true, create: true, update: true, delete: false },
-  knowledge: { view: true, add: true, update: true, delete: false },
-  contacts: { view: true, create: true, update: true, delete: false, import_export: false },
   campaigns: { view_scope: "own", create: true, update: true, delete: false },
-  calls: { view_scope: "own", outbound: true },
 };
 
 export function hasPermission(
@@ -25,11 +22,10 @@ export function hasPermission(
 
 export function getScope(
   user: AuthUser | null | undefined,
-  module: "lead_intelligence" | "campaigns" | "calls"
+  module: "lead_intelligence" | "campaigns"
 ): ViewScope {
   if (!user) return "none";
   if (user.role === "admin" || user.role === "superadmin") return "all";
   const scope = user.permissions?.[module]?.view_scope ?? DEFAULT_USER_PERMISSIONS[module]?.view_scope;
-  if (scope === "all" || scope === "own" || scope === "none") return scope;
-  return "none";
+  return scope === "all" ? "all" : "own";
 }

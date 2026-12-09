@@ -8,7 +8,6 @@ from app.core.dependencies import get_current_user
 FULL_PERMISSIONS: Dict[str, Dict[str, Any]] = {
     "lead_intelligence": {
         "view_scope": "all",   # "none" | "own" | "all"
-        "export": True,
     },
     "agents": {
         "view": True,
@@ -16,35 +15,17 @@ FULL_PERMISSIONS: Dict[str, Dict[str, Any]] = {
         "update": True,
         "delete": True,
     },
-    "knowledge": {
-        "view": True,
-        "add": True,
-        "update": True,
-        "delete": True,
-    },
-    "contacts": {
-        "view": True,
-        "create": True,
-        "update": True,
-        "delete": True,
-        "import_export": True,
-    },
     "campaigns": {
         "view_scope": "all",   # "none" | "own" | "all"
         "create": True,
         "update": True,
         "delete": True,
-    },
-    "calls": {
-        "view_scope": "all",   # "none" | "own" | "all"
-        "outbound": True,
     },
 }
 
 DEFAULT_USER_PERMISSIONS: Dict[str, Dict[str, Any]] = {
     "lead_intelligence": {
         "view_scope": "own",
-        "export": False,
     },
     "agents": {
         "view": True,
@@ -52,34 +33,17 @@ DEFAULT_USER_PERMISSIONS: Dict[str, Dict[str, Any]] = {
         "update": True,
         "delete": False,
     },
-    "knowledge": {
-        "view": True,
-        "add": True,
-        "update": True,
-        "delete": False,
-    },
-    "contacts": {
-        "view": True,
-        "create": True,
-        "update": True,
-        "delete": False,
-        "import_export": False,
-    },
     "campaigns": {
         "view_scope": "own",
         "create": True,
         "update": True,
         "delete": False,
     },
-    "calls": {
-        "view_scope": "own",
-        "outbound": True,
-    },
 }
 
 # Modules whose records have no per-user owner can only be allowed or blocked as a whole ("view"), never "own".
 # Older saved permissions used view_scope for them; "none" keeps meaning "blocked".
-_LEGACY_SCOPE_TO_VIEW = ("agents", "contacts")
+_LEGACY_SCOPE_TO_VIEW = ("agents",)
 
 
 def resolve_user_permissions(user: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
@@ -113,6 +77,8 @@ def get_scope(user: Dict[str, Any], module: str) -> str:
     """Return the view_scope ('none' | 'own' | 'all') for a module."""
     perms = resolve_user_permissions(user)
     scope = perms.get(module, {}).get("view_scope", "none")
+    if module in ("campaigns", "lead_intelligence"):
+        return scope if scope == "all" else "own"  # these two only have "own" / "all"; an old saved "none" means own
     return scope if scope in ("none", "own", "all") else "none"
 
 

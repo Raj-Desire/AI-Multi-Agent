@@ -4,12 +4,15 @@ Error texts stay vendor-neutral because the model may repeat them to the caller.
 """
 
 import json
+import time
 from typing import Any, Dict
 
 from app.numerology import knowledge, spoken_date
 from app.numerology.engine import calculate
 
 AGENT_SCOPE = "numerology_consultation"
+NAMED_READING_SCOPE = "numerology_named_reading"  # same call flow, but the reading names the weak Grahas
+AGENT_SCOPES = frozenset({AGENT_SCOPE, NAMED_READING_SCOPE})
 
 NUMEROLOGY_FUNCTIONS = [
     {
@@ -54,7 +57,33 @@ NUMEROLOGY_FUNCTIONS = [
     },
 ]
 
-FUNCTION_NAMES = frozenset(f["name"] for f in NUMEROLOGY_FUNCTIONS)
+# Spoken by the call itself, from pre-rendered audio, the moment the caller confirms the date (see the gateway), so the
+# caller hears it at once instead of after the model's thinking time. The agent never says it.
+WAITING_LINE = "હું તમારી જન્મતારીખ જોઉં છું, એક મિનિટ ચાલુ રાખજો…"
+
+NAMED_READING_FUNCTION = {
+    "name": "calculate_graha_reading",
+    "description": (
+        "Calculate the caller's weak Grahas. Call it ONLY after parse_birth_date returned status 'confirm' and the "
+        "caller said yes. It uses the confirmed date; never do this arithmetic yourself. The result has the Grahas "
+        "with their approved points in 'graha_reading', and 2 or 3 more in 'more_points'."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {"dob": {"type": "string", "description": "Optional. The confirmed date as DD/MM/YYYY"}},
+    },
+}
+NAMED_READING_FUNCTIONS = [NUMEROLOGY_FUNCTIONS[0], NAMED_READING_FUNCTION, NUMEROLOGY_FUNCTIONS[2]]
+
+
+def functions_for_scope(scope: Any) -> list:
+    """The live call functions an agent of this scope gets ([] for any other agent)."""
+    if scope == NAMED_READING_SCOPE:
+        return NAMED_READING_FUNCTIONS
+    return NUMEROLOGY_FUNCTIONS if scope == AGENT_SCOPE else []
+
+
+FUNCTION_NAMES = frozenset(f["name"] for f in NUMEROLOGY_FUNCTIONS) | {NAMED_READING_FUNCTION["name"]}
 
 
 def _args(raw: Any) -> Dict[str, Any]:
@@ -70,7 +99,7 @@ def run_parse_date(raw_args: Any, state: Dict[str, Any]) -> str:
     return json.dumps(spoken_date.understand(str(_args(raw_args).get("spoken", "")), state), ensure_ascii=False)
 
 
-def run_calculate(raw_args: Any, state: Dict[str, Any]) -> str:
+def run_calculate(raw_args: Any, state: Dict[str, Any], named: bool = False) -> str:
     status = state.get("dob_status")
     if status not in (None, "confirm", "done"):
         return "The date of birth is not confirmed yet. Use parse_birth_date and read its 'say' text to the caller first."
@@ -82,11 +111,55 @@ def run_calculate(raw_args: Any, state: Dict[str, Any]) -> str:
         return f"The date could not be used: {exc}. Ask the caller to say it again."
     state["result"] = result
     state["dob_status"] = "done"
+    state["reading_started_at"] = time.monotonic()
     state.setdefault("used", set())
     # Only Graha names go to the model: no numbers and no themes, so it can speak only approved traits.
     out: Dict[str, Any] = {"dob": result.dob, "weak_grahas": [knowledge.graha_name(n) for n in result.missing]}
-    out["first_reading"] = _first_reading(result, state)
+    if named:
+        out.update(_named_reading(result, state))
+    else:
+        out["first_reading"] = _first_reading(result, state)
     return json.dumps(out, ensure_ascii=False)
+
+
+MAX_NAMED_GRAHAS = 3
+
+
+def _named_reading(result: Any, state: Dict[str, Any]) -> Dict[str, Any]:
+    """Up to 3 weak Grahas with one approved point each, plus 3 more approved points for a follow-up round.
+
+    The points are the specialist's approved notes, picked here so the model never has to look them up (each lookup is
+    a full round trip the caller waits through). A point is never handed out twice in one call.
+    """
+    cached = state.get("named_reading")
+    if cached and cached[0] == result.dob:
+        return cached[1]
+    used = state.setdefault("used", set())
+    used_texts = state.setdefault("used_texts", set())
+
+    def take(number: int) -> Any:
+        picked = knowledge.pick_traits(number, used, count=1, exclude_texts=used_texts)
+        if not picked:
+            return None
+        used.add(picked[0].id)
+        used_texts.add(picked[0].text_gu)
+        return picked[0].text_gu
+
+    chosen = result.missing[:MAX_NAMED_GRAHAS]
+    reading = [{"graha": knowledge.graha_name(n), "point": p} for n in chosen if (p := take(n))]
+    more = [{"graha": knowledge.graha_name(n), "point": p} for n in chosen if (p := take(n))]
+    out = {"graha_reading": reading, "more_points": more}
+    state["named_reading"] = (result.dob, out)
+    return out
+
+
+READING_QUIET_SECONDS = 25.0
+
+
+def reading_in_progress(state: Dict[str, Any], now: float) -> bool:
+    """True while the caller is hearing the reading: the silence timer must not cut in on it (or on the wait before)."""
+    started = state.get("reading_started_at")
+    return started is not None and now - started < READING_QUIET_SECONDS
 
 
 def _first_reading(result: Any, state: Dict[str, Any]) -> list:
@@ -144,6 +217,8 @@ def run_function(name: str, raw_args: Any, state: Dict[str, Any]) -> str:
         return run_parse_date(raw_args, state)
     if name == "calculate_numerology":
         return run_calculate(raw_args, state)
+    if name == NAMED_READING_FUNCTION["name"]:
+        return run_calculate(raw_args, state, named=True)
     if name == "get_graha_traits":
         return run_get_traits(raw_args, state)
     return "Unknown function."

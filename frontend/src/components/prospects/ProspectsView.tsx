@@ -57,9 +57,9 @@ import { useAuth } from "../../context/AuthContext";
 import { hasPermission } from "../../utils/permissions";
 export function ProspectsView() {
   const { user } = useAuth();
-  const canImportContacts = hasPermission(user, "contacts", "import_export");
-  const canDeleteContacts = hasPermission(user, "contacts", "delete");
-  const canUpdateContacts = hasPermission(user, "contacts", "update");
+  const canImportContacts = true;
+  const canDeleteContacts = true;
+  const canUpdateContacts = true;
   const [prospects, setProspects] = useState<Prospect[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [page, setPage] = useState(1);
@@ -869,7 +869,7 @@ export function ProspectsView() {
                 setEditingProspect(null);
                 setEditorModalOpen(true);
               }}
-              disabled={!hasPermission(user, "contacts", "create")}
+              
               leftIcon={<UserPlus className="w-3.5 h-3.5" />}
             >
               Add Contact

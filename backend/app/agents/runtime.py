@@ -9,7 +9,7 @@ from typing import Optional, Dict, Any, List
 from app.agents.configuration import AgentConfiguration
 from app.agents.prompt_builder import VoicePromptBuilder
 from app.voice.language_support import resolve_multilingual
-from app.numerology.tools import AGENT_SCOPE as NUMEROLOGY_SCOPE, NUMEROLOGY_FUNCTIONS
+from app.numerology.tools import AGENT_SCOPES, functions_for_scope as numerology_functions
 from app.models.voice_credentials import ResolvedVoiceProfile
 from app.voice_stack.registry import build_speak_provider
 from app.voice.language_switcher import sonic_language_mode
@@ -129,7 +129,7 @@ class AgentRuntimeBuilder:
         voice_profile: Optional[ResolvedVoiceProfile] = None,
     ) -> DeepgramSettingsConfiguration:
         # Build optimized spoken prompt with optional business knowledge base and active platform rules
-        if config.agent_entity_scope == NUMEROLOGY_SCOPE and config.system_prompt:
+        if config.agent_entity_scope in AGENT_SCOPES and config.system_prompt:
             # The business phone number and email are given as exact spoken words, so they are never garbled.
             from app.numerology.contact_speech import spoken_contact_block
             config = config.model_copy(update={
@@ -301,7 +301,7 @@ class AgentRuntimeBuilder:
             prompt=system_prompt,
             functions=(
                 ([SEARCH_KNOWLEDGE_FUNCTION] if knowledge_scope else [])
-                + (NUMEROLOGY_FUNCTIONS if config.agent_entity_scope == NUMEROLOGY_SCOPE else [])
+                + numerology_functions(config.agent_entity_scope)
             )
         )
 

@@ -62,7 +62,7 @@ export function LeadFilterBar({
   onOpenRuleEditor,
 }: LeadFilterBarProps) {
   const { user, isAdmin } = useAuth();
-  const canExport = hasPermission(user, "lead_intelligence", "export");
+  const canExport = true;
 
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [localSearch, setLocalSearch] = useState(filters.search);

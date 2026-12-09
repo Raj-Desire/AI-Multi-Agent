@@ -132,6 +132,9 @@ async def run_voice_stream(websocket: WebSocket, provider: TelephonyProvider):
     caller_farewell_at: Optional[float] = None
     engine_ready_seen: bool = False  # the voice engine has been connected at some point in this call
     engine_lost_since: Optional[float] = None  # when it stopped being connected
+    engine_reconnects: int = 0  # times the dropped voice engine was reconnected mid-call
+    waiting_line_audio_args: Optional[tuple] = None  # (text, speak provider, org id, tts engine, endpoint) of the pre-rendered waiting line
+    waiting_line_played: bool = False
 
     # Multi-Agent Orchestrator runtime state
     orchestrator: Optional[AgentOrchestrator] = None
@@ -410,6 +413,31 @@ async def run_voice_stream(websocket: WebSocket, provider: TelephonyProvider):
             payload=data
         ))
 
+    async def play_waiting_line_if_confirmed(caller_text: str) -> None:
+        """Say "I am looking at your date of birth, one minute" the instant the caller confirms the date.
+
+        The model needs a couple of seconds before its own reply starts, which felt like dead air. The line is
+        pre-rendered audio played straight to the caller (the voice engine is not involved, so it cannot refuse it),
+        and the model's reading follows right behind it. Anything but a plain yes to the date read-back is ignored.
+        """
+        nonlocal waiting_line_played
+        if waiting_line_played or waiting_line_audio_args is None or deepgram_client is None:
+            return
+        from app.numerology.guard import asked_to_confirm_date, is_confirmation_yes
+        last_agent_line = next((t.get("content", "") for t in reversed(live_transcript_turns[:-1]) if t.get("role") == "assistant"), "")
+        if not (is_confirmation_yes(caller_text) and asked_to_confirm_date(last_agent_line)):
+            return
+        text, provider, wait_org_id, tts_engine, _endpoint = waiting_line_audio_args
+        audio = greeting_audio_cache.get(text, provider, wait_org_id, tts_engine)
+        if audio is None:
+            logger.info("[VoiceGateway] Waiting line audio is not ready; the reading will follow without it.")
+            return
+        waiting_line_played = True
+        deepgram_client.numerology_state["reading_started_at"] = time.monotonic()  # no silence prompt while they wait
+        await handle_deepgram_audio(audio)
+        asyncio.create_task(handle_transcript("assistant", text))
+        logger.info(f"[VoiceGateway] Played the waiting line ({len(audio) / 8000.0:.1f}s) right after the date was confirmed.")
+
     async def handle_transcript(role: str, content: str):
         """Record transcript turns, check for IVR/Machine patterns, and record latencies."""
         nonlocal session, turn_start_time, last_user_speech_time, is_user_speaking, is_agent_speaking, has_reprompted_silence, is_concluding_call, user_spoke, real_conversation
@@ -439,6 +467,7 @@ async def run_voice_stream(websocket: WebSocket, provider: TelephonyProvider):
             live_transcript_turns.append({"role": "user", "content": content})
             turn_counter += 1
             await call_session_service.record_user_transcript(session, content, stt_latency_ms=turn_latency)
+            await play_waiting_line_if_confirmed(content)
 
             # The customer is speaking again: hold off any pending hang-up after a call-back promise
             if callback_conclude_task and not callback_conclude_task.done():
@@ -859,6 +888,50 @@ async def run_voice_stream(websocket: WebSocket, provider: TelephonyProvider):
         if session:
             session.last_error = f"Voice engine: {message}"[:500]
 
+    async def reconnect_engine() -> bool:
+        """One quick attempt to bring a dropped voice engine back, carrying the conversation so far.
+
+        The connection can be cut from the far side without any error message. Starting a new session with the
+        spoken history lets the call go on from where it was instead of ending in silence.
+        """
+        nonlocal deepgram_client, engine_reconnects
+        if engine_reconnects >= 1 or deepgram_client is None or deepgram_settings is None:
+            return False
+        engine_reconnects += 1
+        old_client = deepgram_client
+        try:
+            new_client = await build_voice_client(
+                org_id,
+                profile=voice_profile,
+                engine=select_voice_engine(voice_profile, agent_config),
+                on_audio=handle_deepgram_audio,
+                on_event=handle_deepgram_event,
+                on_transcript=handle_transcript,
+                on_user_speaking=handle_user_speaking,
+                on_agent_thinking=handle_agent_thinking,
+                on_agent_speaking=handle_agent_speaking,
+                on_agent_audio_done=handle_agent_audio_done,
+                on_error=handle_engine_error,
+            )
+            new_client.numerology_state.update(old_client.numerology_state)
+            history = [
+                {"type": "History", "role": t["role"], "content": t["content"]}
+                for t in live_transcript_turns if t.get("role") in ("user", "assistant") and t.get("content")
+            ]
+            deepgram_settings.agent.greeting = None
+            deepgram_settings.agent.context = DeepgramAgentContext(messages=history[-24:])
+            await new_client.connect_and_configure(settings=deepgram_settings, greeting=None)
+            deepgram_client = new_client
+            try:
+                await old_client.close()
+            except Exception:
+                pass
+            logger.warning("[VoiceGateway] Voice engine connection was lost mid-call and has been re-established.")
+            return True
+        except Exception as reconnect_err:
+            logger.error(f"[VoiceGateway] Could not re-establish the voice engine: {reconnect_err}")
+            return False
+
     async def call_lifecycle_monitor():
         """
         Monitors Silence Timeout (2-Stage Recovery: Reprompt -> Conclude & End)
@@ -876,6 +949,15 @@ async def run_voice_stream(websocket: WebSocket, provider: TelephonyProvider):
                         if engine_lost_since is None:
                             engine_lost_since = time.time()
                             logger.error("[VoiceGateway] Voice engine connection lost mid-call.")
+                            if await reconnect_engine():
+                                engine_lost_since = None
+                                runtime_cfg = agent_config.runtime or AgentRuntimeSettings()
+                                await deepgram_client.inject_agent_message(
+                                    PronunciationNormalizer.normalize(
+                                        runtime_cfg.silence_reprompt_message, getattr(agent_config, "pronunciation_rules", None)
+                                    ),
+                                    behavior="queue",
+                                )
                         elif time.time() - engine_lost_since >= ENGINE_LOST_GRACE_SECONDS:
                             # Nothing can be heard or said any more. Dead air also keeps billing, so end the call and
                             # record why instead of waiting for the caller to give up.
@@ -996,7 +1078,8 @@ async def run_voice_stream(websocket: WebSocket, provider: TelephonyProvider):
                         or getattr(deepgram_client, "is_tool_running", False)
                     )
                 )
-                if not is_concluding_call and not agent_busy:
+                if (not is_concluding_call and not agent_busy
+                        and not numerology_reading_quiet(deepgram_client)):
                     action = silence_action(
                         now, last_user_speech_time, last_agent_speech_done_time, is_user_speaking,
                         user_speech_start_time, has_reprompted_silence, reprompt_injected_at,
@@ -1022,6 +1105,11 @@ async def run_voice_stream(websocket: WebSocket, provider: TelephonyProvider):
             pass
         except Exception as e:
             logger.error(f"[VoiceGateway] Exception in call_lifecycle_monitor: {e}")
+
+    def numerology_reading_quiet(client) -> bool:
+        from app.numerology.tools import reading_in_progress
+        state = getattr(client, "numerology_state", None)
+        return isinstance(state, dict) and reading_in_progress(state, time.monotonic())
 
     try:
         while True:
@@ -1498,6 +1586,13 @@ async def run_voice_stream(websocket: WebSocket, provider: TelephonyProvider):
                     session.latest_latency.deepgram_connection_time_ms = round(handshake_ms, 1)
                     logger.info(f"[VoiceGateway:Startup] Voice Engine handshake (connect + settings applied) took {handshake_ms:.0f}ms")
                     logger.info("[VoiceGateway] Deepgram Voice Agent successfully connected and ready.")
+                    if getattr(agent_config, "agent_entity_scope", None) == "numerology_named_reading":
+                        from app.numerology.tools import WAITING_LINE
+                        wait_text = PronunciationNormalizer.normalize(WAITING_LINE, getattr(agent_config, "pronunciation_rules", None))
+                        wait_provider = deepgram_settings.agent.speak.provider
+                        if greeting_audio_cache.renderable(wait_provider):
+                            waiting_line_audio_args = (wait_text, wait_provider, org_id, voice_profile.tts_engine, deepgram_settings.agent.speak.endpoint)
+                            asyncio.create_task(greeting_audio_cache.ensure(*waiting_line_audio_args))
                     cached_tw = await twilio_cfg_task
                     if cached_tw and cached_tw.inbound_forward_global_number:
                         cached_inbound_forward_number = cached_tw.inbound_forward_global_number
@@ -1572,7 +1667,7 @@ async def run_voice_stream(websocket: WebSocket, provider: TelephonyProvider):
             audio_pacer_task.cancel()
             audio_pacer_task = None
 
-        if deepgram_client and session and getattr(agent_config, "agent_entity_scope", None) == "numerology_consultation":
+        if deepgram_client and session and getattr(agent_config, "agent_entity_scope", None) in ("numerology_consultation", "numerology_named_reading"):
             try:
                 from app.numerology.call_details import build as numerology_call_details
                 session.call_details = numerology_call_details(deepgram_client.numerology_state)

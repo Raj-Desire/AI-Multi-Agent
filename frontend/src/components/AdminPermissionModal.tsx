@@ -11,32 +11,23 @@ interface AdminPermissionModalProps {
 }
 
 const FULL_ACCESS: Required<UserPermissions> = {
-  lead_intelligence: { view_scope: "all", export: true },
+  lead_intelligence: { view_scope: "all" },
   agents: { view: true, create: true, update: true, delete: true },
-  knowledge: { view: true, add: true, update: true, delete: true },
-  contacts: { view: true, create: true, update: true, delete: true, import_export: true },
   campaigns: { view_scope: "all", create: true, update: true, delete: true },
-  calls: { view_scope: "all", outbound: true },
 };
 
 const RESTRICTED_OWN: Required<UserPermissions> = {
-  lead_intelligence: { view_scope: "own", export: false },
+  lead_intelligence: { view_scope: "own" },
   agents: { view: true, create: false, update: false, delete: false },
-  knowledge: { view: true, add: false, update: false, delete: false },
-  contacts: { view: true, create: true, update: false, delete: false, import_export: false },
   campaigns: { view_scope: "own", create: false, update: false, delete: false },
-  calls: { view_scope: "own", outbound: true },
 };
 
 function mergeWithDefaults(perms?: UserPermissions): Required<UserPermissions> {
   return {
     lead_intelligence: { ...DEFAULT_USER_PERMISSIONS.lead_intelligence, ...perms?.lead_intelligence },
     agents: { ...DEFAULT_USER_PERMISSIONS.agents, ...perms?.agents },
-    knowledge: { ...DEFAULT_USER_PERMISSIONS.knowledge, ...perms?.knowledge },
-    contacts: { ...DEFAULT_USER_PERMISSIONS.contacts, ...perms?.contacts },
     campaigns: { ...DEFAULT_USER_PERMISSIONS.campaigns, ...perms?.campaigns },
-    calls: { ...DEFAULT_USER_PERMISSIONS.calls, ...perms?.calls },
-  };
+    };
 }
 
 export const AdminPermissionModal: React.FC<AdminPermissionModalProps> = ({
@@ -49,7 +40,7 @@ export const AdminPermissionModal: React.FC<AdminPermissionModalProps> = ({
   const [error, setError] = useState<string | null>(null);
 
   const setScope = (
-    mod: "lead_intelligence" | "campaigns" | "calls",
+    mod: "lead_intelligence" | "campaigns",
     scope: ViewScope
   ) => {
     setPerms((prev) => ({
@@ -88,13 +79,14 @@ export const AdminPermissionModal: React.FC<AdminPermissionModalProps> = ({
     value: ViewScope;
     onChange: (v: ViewScope) => void;
     labels?: { none: string; own: string; all: string };
-  }> = ({ value, onChange, labels }) => (
+    allowNone?: boolean;
+  }> = ({ value, onChange, labels, allowNone = true }) => (
     <select
       value={value}
       onChange={(e) => onChange(e.target.value as ViewScope)}
       className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200"
     >
-      <option value="none">{labels?.none ?? "None (Hidden)"}</option>
+            {allowNone && <option value="none">{labels?.none ?? "None (Hidden)"}</option>}
       <option value="own">{labels?.own ?? "Own Only"}</option>
       <option value="all">{labels?.all ?? "All Organization"}</option>
     </select>
@@ -185,15 +177,11 @@ export const AdminPermissionModal: React.FC<AdminPermissionModalProps> = ({
             <div className="flex items-center justify-between">
               <h4 className="text-sm font-semibold text-slate-800 dark:text-slate-100">Lead Intelligence</h4>
               <ScopeSelect
-                value={perms.lead_intelligence.view_scope || "own"}
+                value={perms.lead_intelligence.view_scope === "all" ? "all" : "own"}
                 onChange={(v) => setScope("lead_intelligence", v)}
+                allowNone={false}
               />
             </div>
-            <Toggle
-              label="Export / Download Reports"
-              checked={Boolean(perms.lead_intelligence.export)}
-              onChange={() => toggleBool("lead_intelligence", "export")}
-            />
           </div>
 
           {/* AI Agents */}
@@ -207,34 +195,14 @@ export const AdminPermissionModal: React.FC<AdminPermissionModalProps> = ({
             <Toggle label="Delete Agent" checked={Boolean(perms.agents.delete)} onChange={() => toggleBool("agents", "delete")} />
           </div>
 
-          {/* Knowledge Base */}
-          <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2">
-            <h4 className="text-sm font-semibold text-slate-800 dark:text-slate-100">Knowledge Base</h4>
-            <Toggle label="View Knowledge" checked={Boolean(perms.knowledge.view)} onChange={() => toggleBool("knowledge", "view")} />
-            <Toggle label="Add / Upload Documents" checked={Boolean(perms.knowledge.add)} onChange={() => toggleBool("knowledge", "add")} />
-            <Toggle label="Update / Reindex" checked={Boolean(perms.knowledge.update)} onChange={() => toggleBool("knowledge", "update")} />
-            <Toggle label="Delete Documents" checked={Boolean(perms.knowledge.delete)} onChange={() => toggleBool("knowledge", "delete")} />
-          </div>
-
-          {/* Contacts */}
-          <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2">
-            <div className="flex items-center justify-between">
-              <h4 className="text-sm font-semibold text-slate-800 dark:text-slate-100">Contacts</h4>
-            </div>
-            <Toggle label="View Contacts" checked={Boolean(perms.contacts.view)} onChange={() => toggleBool("contacts", "view")} />
-            <Toggle label="Create Contact" checked={Boolean(perms.contacts.create)} onChange={() => toggleBool("contacts", "create")} />
-            <Toggle label="Update Contact" checked={Boolean(perms.contacts.update)} onChange={() => toggleBool("contacts", "update")} />
-            <Toggle label="Delete Contact" checked={Boolean(perms.contacts.delete)} onChange={() => toggleBool("contacts", "delete")} />
-            <Toggle label="Import / Export CSV" checked={Boolean(perms.contacts.import_export)} onChange={() => toggleBool("contacts", "import_export")} />
-          </div>
-
           {/* Campaigns */}
           <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2">
             <div className="flex items-center justify-between">
               <h4 className="text-sm font-semibold text-slate-800 dark:text-slate-100">Campaigns</h4>
               <ScopeSelect
-                value={perms.campaigns.view_scope || "own"}
+                value={perms.campaigns.view_scope === "all" ? "all" : "own"}
                 onChange={(v) => setScope("campaigns", v)}
+                allowNone={false}
               />
             </div>
             <Toggle label="Create Campaign" checked={Boolean(perms.campaigns.create)} onChange={() => toggleBool("campaigns", "create")} />
@@ -242,17 +210,6 @@ export const AdminPermissionModal: React.FC<AdminPermissionModalProps> = ({
             <Toggle label="Delete Campaign" checked={Boolean(perms.campaigns.delete)} onChange={() => toggleBool("campaigns", "delete")} />
           </div>
 
-          {/* Calls & Team */}
-          <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2">
-            <div className="flex items-center justify-between">
-              <h4 className="text-sm font-semibold text-slate-800 dark:text-slate-100">Calls</h4>
-              <ScopeSelect
-                value={perms.calls.view_scope || "own"}
-                onChange={(v) => setScope("calls", v)}
-              />
-            </div>
-            <Toggle label="Make Outbound Calls" checked={Boolean(perms.calls.outbound)} onChange={() => toggleBool("calls", "outbound")} />
-          </div>
         </div>
 
         <div className="flex items-center justify-end gap-3 px-6 py-4 border-t border-slate-200 dark:border-slate-800">

@@ -4,7 +4,7 @@ from pydantic import BaseModel, Field
 from fastapi import APIRouter, Depends, Query, Request, Response
 from app.services.activity_log_service import log_action
 from app.core.dependencies import TenantContext, get_tenant_context, get_current_user
-from app.core.permissions import require_permission, require_scope
+from app.core.permissions import require_scope
 from app.schemas.common import ApiResponse
 from app.schemas.lead_intelligence import (
     LeadKPISummary,
@@ -41,9 +41,7 @@ async def _scoped_ctx(
     """Tenant context for every Lead Intelligence route: blocks "None" and narrows "Own Only" to the user's own calls."""
     from app.core.permissions import get_scope
     scope = get_scope(current_user, "lead_intelligence")
-    if scope == "none":
-        raise HTTPException(status_code=403, detail="Permission denied: access to lead_intelligence is disabled for your account.")
-    if scope == "own":
+    if scope != "all":
         return ctx.model_copy(update={"restrict_calls_to_user": ctx.user_id})
     return ctx
 
@@ -365,7 +363,7 @@ async def execute_lead_action(
     return ApiResponse.ok(ProspectResponse.model_validate(res))
 
 
-@router.get("/export", dependencies=[Depends(require_permission("lead_intelligence", "export"))])
+@router.get("/export")
 async def export_leads_csv(
     request: Request,
     search: Optional[str] = Query(None),
