@@ -211,7 +211,7 @@ _FUZZY_CUTOFF = 0.82
 
 
 # Endings the caller glues onto a word ("જૂનમાં" = in June, "ચુમ્માલીસમાં" = in forty-four).
-_SUFFIXES = ("માં", "મા", "ની", "નો", "ના", "ને", "થી", "નું")
+_SUFFIXES = ("માં", "મા", "ની", "નો", "ના", "ને", "થી", "નું", "ે", "ો")
 
 
 def _classify(token: str) -> Optional[Tuple[str, int]]:
@@ -536,6 +536,12 @@ def _caller_words(spoken: str, state: Dict[str, Any]) -> str:
     return heard
 
 
+_ROUND_ONLY = re.compile(r"હજાર\w*\s+(જ|માત્ર|ફક્ત|બસ)(?=\s|$)|(માત્ર|ફક્ત|બસ)\s+\S*\s*હજાર")
+
+
+ROUND_YEAR_GUESS = 2000  # "બે હજાર" alone is read back as the year 2000 (a baby of 2000); "ઓગણીસો" alone always needs its tail
+
+
 def understand(spoken: str, state: Dict[str, Any]) -> Dict[str, str]:
     """Reads what the caller said, merges it with earlier pieces in `state`, and says what to do next.
 
@@ -572,6 +578,27 @@ def understand(spoken: str, state: Dict[str, Any]) -> Dict[str, str]:
         # The agent asked "what comes after બે હજાર?" and the caller said just "બે હજાર" again: the round year itself
         # (2000) is the answer, so asking the same question a third time would only loop.
         parts["year"], parts["base"] = parts["base"], None
+        return _next(state, parts, False)
+
+    only_base = len(groups) == 1 and groups[0][0] == "base"
+    if only_base and parts["day"] is not None and parts["month"] is not None:
+        base = groups[0][1]
+        if parts["year"] == base:
+            # The caller says the round year again after it was read back ("બે હજાર જ વર્ષ છે"): same date, read it back.
+            return _next(state, parts, False)
+        if _ROUND_ONLY.search(spoken) and parts["year"] is None:
+            # "બે હજાર જ વર્ષ છે": the word જ means exactly that year, not the start of a longer one.
+            parts["year"], parts["base"] = base, None
+            return _next(state, parts, False)
+
+    guess = state.get("round_guess")
+    if (
+        guess and state.get("dob_status") == "confirm" and parts["day"] is not None and parts["month"] is not None
+        and len(groups) == 1 and groups[0][0] == "num" and 1 <= groups[0][1] <= 99
+    ):
+        # "તમારી જન્મતારીખ … બે હજારના વર્ષમાં છે, બરાબર?" - "ના, ચૌદ": the rest of the year, so 2014.
+        parts["year"], parts["base"] = guess + groups[0][1], None
+        state.pop("round_guess", None)
         return _next(state, parts, False)
 
     before = dict(parts)
@@ -659,10 +686,20 @@ def _next(state: Dict[str, Any], parts: Dict[str, Optional[int]], ambiguous: boo
         return _reply(state, "need_day", known + _SAY["need_day"])
     if month is None:
         return _reply(state, "need_month", known + _SAY["need_month"])
-    if base is not None:
+    if base is not None and base != ROUND_YEAR_GUESS:
         return _reply(state, "need_year_tail", f"{known}{_base_words(base)} પછીનું વર્ષ કયું?")
+    if base is not None:
+        # Only a round year was heard ("બે હજાર"). Instead of asking what comes after it, read the date back with that
+        # year: a plain yes finishes the date, and a longer year said next ("ચૌદ") completes it. See understand().
+        state["round_guess"] = base
+        state["confirmed_dob"] = f"{day:02d}/{month:02d}/{base}"
+        return _reply(
+            state, "confirm",
+            f"તમારી જન્મતારીખ {number_words(day)} {_MONTH_NAMES[month]}, {year_words(base)}ના વર્ષમાં છે, બરાબર?",
+        )
     if year is None:
         return _reply(state, "need_year", known + _SAY["need_year"])
+    state.pop("round_guess", None)
     state["confirmed_dob"] = f"{day:02d}/{month:02d}/{year}"
     return _reply(
         state, "confirm", f"તમારી જન્મતારીખ {number_words(day)} {_MONTH_NAMES[month]}, {year_words(year)} છે, બરાબર?"

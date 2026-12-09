@@ -1587,7 +1587,7 @@ async def run_voice_stream(websocket: WebSocket, provider: TelephonyProvider):
                     logger.info(f"[VoiceGateway:Startup] Voice Engine handshake (connect + settings applied) took {handshake_ms:.0f}ms")
                     logger.info("[VoiceGateway] Deepgram Voice Agent successfully connected and ready.")
                     from app.numerology.tools import seed_meeting_schedule
-                    seed_meeting_schedule(deepgram_client.numerology_state, agent_config, business_profile)
+                    seed_meeting_schedule(getattr(deepgram_client, "numerology_state", None), agent_config, business_profile)
                     if getattr(agent_config, "agent_entity_scope", None) == "numerology_named_reading":
                         from app.numerology.tools import WAITING_LINE
                         wait_text = PronunciationNormalizer.normalize(WAITING_LINE, getattr(agent_config, "pronunciation_rules", None))

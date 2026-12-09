@@ -91,7 +91,7 @@ NAMED_READING_FUNCTIONS = [NUMEROLOGY_FUNCTIONS[0], NAMED_READING_FUNCTION, NUME
 
 def seed_meeting_schedule(state: Dict[str, Any], agent_config: Any, business_profile: Any = None) -> None:
     """Gives the meeting-time check this agent's own timezone and office hours (the ones its prompt states)."""
-    if getattr(agent_config, "agent_entity_scope", None) != NAMED_READING_SCOPE:
+    if not isinstance(state, dict) or getattr(agent_config, "agent_entity_scope", None) != NAMED_READING_SCOPE:
         return
     from app.agents.schedule import resolve_agent_schedule
     schedule = resolve_agent_schedule(agent_config, business_profile)
