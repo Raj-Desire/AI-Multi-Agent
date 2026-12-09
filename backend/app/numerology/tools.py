@@ -73,7 +73,29 @@ NAMED_READING_FUNCTION = {
         "properties": {"dob": {"type": "string", "description": "Optional. The confirmed date as DD/MM/YYYY"}},
     },
 }
-NAMED_READING_FUNCTIONS = [NUMEROLOGY_FUNCTIONS[0], NAMED_READING_FUNCTION, NUMEROLOGY_FUNCTIONS[2]]
+MEETING_TIME_FUNCTION = {
+    "name": "check_meeting_time",
+    "description": (
+        "Check the day and time the caller wants for the meeting against today's real date, the current time and the "
+        "office hours. Call it every time the caller says anything about the day or time of the meeting, with their "
+        "exact words. Never judge the date, the time or the office hours yourself."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {"spoken": {"type": "string", "description": "The caller's exact words about the day and time"}},
+        "required": ["spoken"],
+    },
+}
+NAMED_READING_FUNCTIONS = [NUMEROLOGY_FUNCTIONS[0], NAMED_READING_FUNCTION, NUMEROLOGY_FUNCTIONS[2], MEETING_TIME_FUNCTION]
+
+
+def seed_meeting_schedule(state: Dict[str, Any], agent_config: Any, business_profile: Any = None) -> None:
+    """Gives the meeting-time check this agent's own timezone and office hours (the ones its prompt states)."""
+    if not isinstance(state, dict) or getattr(agent_config, "agent_entity_scope", None) != NAMED_READING_SCOPE:
+        return
+    from app.agents.schedule import resolve_agent_schedule
+    schedule = resolve_agent_schedule(agent_config, business_profile)
+    state["schedule"] = {"iana": schedule.iana, "hours_text": schedule.hours_text}
 
 
 def functions_for_scope(scope: Any) -> list:
@@ -83,7 +105,7 @@ def functions_for_scope(scope: Any) -> list:
     return NUMEROLOGY_FUNCTIONS if scope == AGENT_SCOPE else []
 
 
-FUNCTION_NAMES = frozenset(f["name"] for f in NUMEROLOGY_FUNCTIONS) | {NAMED_READING_FUNCTION["name"]}
+FUNCTION_NAMES = frozenset(f["name"] for f in NUMEROLOGY_FUNCTIONS) | {NAMED_READING_FUNCTION["name"], MEETING_TIME_FUNCTION["name"]}
 
 
 def _args(raw: Any) -> Dict[str, Any]:
@@ -217,6 +239,9 @@ def run_function(name: str, raw_args: Any, state: Dict[str, Any]) -> str:
         return run_parse_date(raw_args, state)
     if name == "calculate_numerology":
         return run_calculate(raw_args, state)
+    if name == MEETING_TIME_FUNCTION["name"]:
+        from app.numerology import meeting_time
+        return json.dumps(meeting_time.check(str(_args(raw_args).get("spoken", "")), state), ensure_ascii=False)
     if name == NAMED_READING_FUNCTION["name"]:
         return run_calculate(raw_args, state, named=True)
     if name == "get_graha_traits":

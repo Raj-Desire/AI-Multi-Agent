@@ -45,7 +45,7 @@ def is_bare_no_to_question(latest_text: str, agent_last_line: str) -> bool:
     return line.endswith(("?", "？")) or any(w in _QUESTION_WORDS for w in line.split())
 
 
-_YES_CORE = {"હા", "હાં", "હાજી", "બરાબર", "સાચું", "સાચુ", "સાચી", "ચોક્કસ", "yes", "yeah", "yep", "ok", "okay", "correct",
+_YES_CORE = {"હા", "હાં", "હાજી", "બરાબર", "બરોબર", "સાચું", "સાચુ", "સાચી", "ચોક્કસ", "yes", "yeah", "yep", "ok", "okay", "correct",
              "right", "हाँ", "हां", "हा", "सही", "बिल्कुल"}
 _YES_FILLER = {"છે", "જી", "ઠીક", "સરસ", "એકદમ", "है", "जी", "ji", "thik", "barabar", "baraabar"}
 
