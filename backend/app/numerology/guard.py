@@ -7,20 +7,20 @@ hung up on. A short turn from a person answering the agent's question is never a
 
 from typing import Any
 
-from app.numerology.tools import AGENT_SCOPE
+from app.numerology.tools import AGENT_SCOPES
 
 SHORT_ANSWER_WORDS = 16
 
 
 def is_plain_answer(agent_config: Any, latest_text: str) -> bool:
-    if getattr(agent_config, "agent_entity_scope", None) != AGENT_SCOPE:
+    if getattr(agent_config, "agent_entity_scope", None) not in AGENT_SCOPES:
         return False
     return 0 < len((latest_text or "").split()) <= SHORT_ANSWER_WORDS
 
 
 def blocks_hangup(agent_config: Any, latest_text: str) -> bool:
     """A numerology caller turn that holds a date piece is an answer to the date question, never a goodbye."""
-    if getattr(agent_config, "agent_entity_scope", None) != AGENT_SCOPE:
+    if getattr(agent_config, "agent_entity_scope", None) not in AGENT_SCOPES:
         return False
     from app.numerology.spoken_date import has_date_data
     return has_date_data(latest_text or "")
@@ -43,3 +43,29 @@ def is_bare_no_to_question(latest_text: str, agent_last_line: str) -> bool:
     if not line:
         return False
     return line.endswith(("?", "？")) or any(w in _QUESTION_WORDS for w in line.split())
+
+
+_YES_CORE = {"હા", "હાં", "હાજી", "બરાબર", "સાચું", "સાચુ", "સાચી", "ચોક્કસ", "yes", "yeah", "yep", "ok", "okay", "correct",
+             "right", "हाँ", "हां", "हा", "सही", "बिल्कुल"}
+_YES_FILLER = {"છે", "જી", "ઠીક", "સરસ", "એકદમ", "है", "जी", "ji", "thik", "barabar", "baraabar"}
+
+
+def is_confirmation_yes(latest_text: str) -> bool:
+    """A short, clear yes ("હા", "બરાબર છે", "હા જી") and nothing else.
+
+    Strict on purpose: it starts something the caller hears at once, so any no, correction or extra words
+    (a different date, a question) must make this False and leave the answer to the model.
+    """
+    words = [w.strip(_EDGE_PUNCT).lower() for w in (latest_text or "").split()]
+    words = [w for w in words if w]
+    if not words or len(words) > 4:
+        return False
+    if any(w not in _YES_CORE and w not in _YES_FILLER for w in words):
+        return False
+    return any(w in _YES_CORE for w in words)
+
+
+def asked_to_confirm_date(agent_last_line: str) -> bool:
+    """True when the agent's last line is the read-back of the date of birth ("તમારી જન્મતારીખ … છે, બરાબર?")."""
+    text = (agent_last_line or "").strip()
+    return "જન્મતારીખ" in text and text.endswith("બરાબર?")

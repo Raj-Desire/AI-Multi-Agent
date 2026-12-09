@@ -5,7 +5,6 @@ export type ViewScope = "none" | "own" | "all";
 export interface UserPermissions {
   lead_intelligence?: {
     view_scope?: ViewScope;
-    export?: boolean;
   };
   agents?: {
     view?: boolean;
@@ -13,28 +12,11 @@ export interface UserPermissions {
     update?: boolean;
     delete?: boolean;
   };
-  knowledge?: {
-    view?: boolean;
-    add?: boolean;
-    update?: boolean;
-    delete?: boolean;
-  };
-  contacts?: {
-    view?: boolean;
-    create?: boolean;
-    update?: boolean;
-    delete?: boolean;
-    import_export?: boolean;
-  };
   campaigns?: {
     view_scope?: ViewScope;
     create?: boolean;
     update?: boolean;
     delete?: boolean;
-  };
-  calls?: {
-    view_scope?: ViewScope;
-    outbound?: boolean;
   };
 }
 

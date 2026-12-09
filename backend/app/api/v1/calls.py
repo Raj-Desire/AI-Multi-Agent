@@ -1,6 +1,5 @@
 from typing import List, Optional, Dict, Any
 from fastapi import APIRouter, Depends, Request, Query
-from app.core.permissions import require_permission, require_scope
 from app.core.dependencies import TenantContext, get_tenant_context, get_current_user
 from app.schemas.call import MakeCallRequest, CallResponse, slim_call_dict
 from app.schemas.common import ApiResponse
@@ -16,7 +15,7 @@ call_service = CallService(twilio_repo, call_repo)
 def get_call_service() -> CallService:
     return call_service
 
-@router.post("", response_model=ApiResponse[CallResponse], dependencies=[Depends(require_permission("calls", "outbound"))])
+@router.post("", response_model=ApiResponse[CallResponse])
 async def make_call(
     payload: MakeCallRequest,
     ctx: TenantContext = Depends(get_tenant_context),
@@ -41,13 +40,7 @@ async def _own_campaign_ids(ctx: TenantContext, current_user: Dict[str, Any]) ->
 
 async def _assert_call_visible(call, ctx: TenantContext, current_user: Dict[str, Any]) -> None:
     from fastapi import HTTPException
-    from app.core.permissions import get_scope
-    scope = get_scope(current_user, "calls")
-    if scope == "none":
-        raise HTTPException(status_code=403, detail="Permission denied: access to calls is disabled for your account.")
-    if scope == "own" and call.user_id != current_user["id"]:
-        if not (call.campaign_id and call.campaign_id in await _own_campaign_ids(ctx, current_user)):
-            raise HTTPException(status_code=403, detail="Permission denied: you can only access your own calls.")
+    return None
 
 
 @router.get("/token", response_model=ApiResponse[dict])
@@ -181,7 +174,6 @@ async def list_calls(
     prospect_id: Optional[str] = None,
     full: bool = False,  # True returns transcripts, agent snapshots and analytics for every row (slow, large)
     ctx: TenantContext = Depends(get_tenant_context),
-    scope: str = Depends(require_scope("calls")),
     current_user: Dict[str, Any] = Depends(get_current_user),
     service: CallService = Depends(get_call_service)
 ):
@@ -195,9 +187,6 @@ async def list_calls(
     - `prospect_id`: filter by prospect
     """
     calls = await service.list_calls(ctx, call_type=type, light=not full)
-    if scope == "own":
-        mine = await _own_campaign_ids(ctx, current_user)
-        calls = [c for c in calls if c.user_id == current_user["id"] or (c.campaign_id and c.campaign_id in mine)]
     if campaign_id:
         calls = [c for c in calls if c.campaign_id == campaign_id]
     if prospect_id:

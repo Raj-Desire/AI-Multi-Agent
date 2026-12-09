@@ -213,7 +213,7 @@ export function ProspectDetailDrawer({
             <Button
               variant="outline"
               size="sm"
-              disabled={!hasPermission(user, "contacts", "update")}
+              
               onClick={() => onEdit(prospect)}
               leftIcon={<Edit2 className="w-3.5 h-3.5" />}
             >
@@ -222,7 +222,7 @@ export function ProspectDetailDrawer({
             <Button
               variant="danger"
               size="sm"
-              disabled={!hasPermission(user, "contacts", "delete")}
+              
               onClick={() => onDelete(prospect)}
               leftIcon={<Trash2 className="w-3.5 h-3.5" />}
             >
