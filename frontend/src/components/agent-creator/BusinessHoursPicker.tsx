@@ -40,15 +40,6 @@ const TIMEZONES: Array<{ value: string; label: string }> = [
   { value: "UTC", label: "UTC" },
 ];
 
-// 30-minute slots: "12:00 AM" ... "11:30 PM"
-const TIME_SLOTS: string[] = Array.from({ length: 48 }, (_, i) => {
-  const h24 = Math.floor(i / 2);
-  const minutes = i % 2 === 0 ? "00" : "30";
-  const suffix = h24 < 12 ? "AM" : "PM";
-  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
-  return `${h12}:${minutes} ${suffix}`;
-});
-
 /** "Monday - Friday" / "Mon, Wed" / "Monday to Saturday" -> set of full day names */
 function parseDays(days?: string): Set<string> {
   const selected = new Set<string>();
@@ -102,9 +93,17 @@ function parseHours(hours?: string): { open: string; close: string; is24h: boole
 const fieldClass =
   "w-full h-8 px-2.5 text-xs bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-[var(--color-heading)] focus:outline-none focus:border-[var(--color-primary)]/60 focus:ring-1 focus:ring-[var(--color-primary)]/20 transition-all";
 
+/** "7:55 PM" -> minutes since midnight (any minute, not only the 30-minute slots). */
+function toMinutes(t: string): number {
+  const m = t.match(/(\d{1,2}):(\d{2})\s*([AP])M/i);
+  if (!m) return -1;
+  const h = Number(m[1]) % 12;
+  return (m[3].toUpperCase() === "P" ? h + 12 : h) * 60 + Number(m[2]);
+}
+
 export function isBusinessHoursValid(value?: { hours?: string | null } | null): boolean {
   const { open, close } = parseHours(value?.hours ?? undefined);
-  if (open && close && TIME_SLOTS.indexOf(close) <= TIME_SLOTS.indexOf(open)) {
+  if (open && close && toMinutes(close) <= toMinutes(open)) {
     return false;
   }
   return true;
@@ -150,7 +149,7 @@ export function BusinessHoursPicker({ value, onChange }: BusinessHoursPickerProp
   };
 
   const closesBeforeOpening =
-    open && close && TIME_SLOTS.indexOf(close) <= TIME_SLOTS.indexOf(open);
+    open && close && toMinutes(close) <= toMinutes(open);
 
   return (
     <div className="p-3 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg space-y-3">
