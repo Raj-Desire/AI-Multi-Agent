@@ -530,6 +530,8 @@ async def browser_preview_stream_websocket(websocket: WebSocket):
                 await fresh.close()
                 await asyncio.sleep(1.5 * attempt)
                 continue
+            if deepgram_client is not None:
+                fresh.numerology_state.update(deepgram_client.numerology_state)  # keep the confirmed date and meeting details
             deepgram_client = fresh
             if handoff_controller is not None and hasattr(handoff_controller, "_deepgram_client"):
                 handoff_controller._deepgram_client = fresh
@@ -830,6 +832,8 @@ async def browser_preview_stream_websocket(websocket: WebSocket):
                     preview_org_id[0] = target_org_id
                     try:
                         deepgram_client = await build_voice_client(target_org_id, **engine_callbacks)
+                        from app.numerology.tools import seed_meeting_schedule
+                        seed_meeting_schedule(deepgram_client.numerology_state, agent_config, business_profile)
                     except VoiceCredentialsMissing as vc_err:
                         logger.warning("[VoicePreview] Voice credentials missing for this organization; preview refused")
                         deepgram_client = None
