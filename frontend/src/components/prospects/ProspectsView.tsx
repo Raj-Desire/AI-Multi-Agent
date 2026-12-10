@@ -625,7 +625,7 @@ export function ProspectsView() {
         key: "email",
         header: "Email",
         render: (row: Prospect) => (
-          <div className="text-xs text-[var(--color-muted)] truncate max-w-44">
+          <div className="text-xs text-[var(--color-muted)] truncate max-w-56" title={row.email || undefined}>
             {row.email || "—"}
           </div>
         ),
@@ -703,7 +703,8 @@ export function ProspectsView() {
                 setCallModalOpen(true);
               }}
               title={row.is_dnc ? "Do Not Contact active" : "Call with AI Voice Agent"}
-              className="cursor-pointer"
+              aria-label="Call contact"
+              className="cursor-pointer min-w-8 h-8"
             >
               <PhoneOutgoing className="w-3 h-3 text-[var(--color-primary)]" />
             </Button>
@@ -715,8 +716,9 @@ export function ProspectsView() {
                 setEditorModalOpen(true);
               }}
               title="Edit contact"
+              aria-label="Edit contact"
               disabled={!canUpdateContacts}
-              className="cursor-pointer"
+              className="cursor-pointer min-w-8 h-8"
             >
               <Edit2 className="w-3 h-3 text-[var(--color-muted)]" />
             </Button>
@@ -728,8 +730,9 @@ export function ProspectsView() {
                 setDeleteModalOpen(true);
               }}
               title="Delete contact"
+              aria-label="Delete contact"
               disabled={!canDeleteContacts}
-              className="cursor-pointer text-[var(--color-muted)] hover:text-rose-500"
+              className="cursor-pointer min-w-8 h-8 text-[var(--color-muted)] hover:text-rose-500"
             >
               <Trash2 className="w-3 h-3" />
             </Button>
@@ -752,7 +755,7 @@ export function ProspectsView() {
     <div className="space-y-4 text-left">
       {/* Header Bar */}
       <PageHeader
-        title="Prospect &amp; Contact Management"
+        title="Contacts &amp; Leads"
         // description="Unified contact registry, custom attributes, Do-Not-Contact compliance, and AI calling integration."
         actions={
           <div className="flex flex-wrap items-center gap-2 relative">
@@ -887,15 +890,12 @@ export function ProspectsView() {
               <Search className="w-3.5 h-3.5 text-[var(--color-muted)] absolute left-2.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
-                placeholder="Search by name, phone, email, company, notes..."
+                placeholder="Search by name, phone, email, company, notes... (press Enter)"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="w-full pl-8 pr-2.5 py-1.5 rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface-muted)] text-xs text-[var(--color-heading)] focus:outline-hidden focus:ring-1 focus:ring-[var(--color-primary)]"
               />
             </div>
-            <Button type="submit" variant="outline" size="sm">
-              Search
-            </Button>
           </form>
 
           {/* Filters */}

@@ -91,7 +91,7 @@ export const ThemeStudioView: React.FC = () => {
   };
 
   const presets: { name: PalettePreset; label: string }[] = [
-    { name: "Original", label: "Default Indigo" },
+    { name: "Original", label: "Original Default" },
     { name: "Dark", label: "Midnight Dark" },
     { name: "Muted", label: "Neutral Slate" },
     { name: "Vivid", label: "Vivid Coral" },
@@ -646,7 +646,7 @@ export const ThemeStudioView: React.FC = () => {
                       <span className="text-xs font-medium text-[var(--color-heading)]">{c.label}</span>
                       <span
                         style={{ backgroundColor: c.val }}
-                        className="w-5 h-5 rounded border border-black/10 shrink-0 shadow-xs"
+                        className="w-5 h-5 rounded border border-slate-400/60 shrink-0 shadow-xs"
                       />
                     </div>
                     <div className="flex items-center gap-2">

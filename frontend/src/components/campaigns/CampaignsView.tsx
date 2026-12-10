@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { fetchApi, LIVE } from "../../api-client";
+import { useAgentNames } from "../../hooks/useAgentNames";
+import { getCampaignProgressView } from "../../utils/campaignProgress";
 import {
   Campaign,
   CampaignStatus,
@@ -42,6 +44,7 @@ export function CampaignsView({ onEditorDirtyChange }: CampaignsViewProps) {
   const { user } = useAuth();
   const canCreateCampaign = hasPermission(user, "campaigns", "create");
   const canUpdateCampaign = hasPermission(user, "campaigns", "update");
+  const agentName = useAgentNames();
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [selectedCampaignId, setSelectedCampaignId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -231,10 +234,14 @@ export function CampaignsView({ onEditorDirtyChange }: CampaignsViewProps) {
   const runningCount = campaigns.filter((c) => c.status === "running").length;
   const totalAudience = campaigns.reduce((acc, c) => acc + (c.stats?.total_prospects || 0), 0);
   const totalConnected = campaigns.reduce((acc, c) => acc + (c.stats?.connected || 0), 0);
+  // Connection rate = connected calls / calls attempted, summed over the listed campaigns.
+  // (Averaging each campaign's own rate over-weights campaigns that have not dialed anyone yet.)
+  const totalAttempted = campaigns.reduce(
+    (acc, c) => acc + (c.stats?.completed || 0) + (c.stats?.failed || 0),
+    0
+  );
   const avgConnectionRate =
-    campaigns.length > 0
-      ? Math.round(campaigns.reduce((acc, c) => acc + (c.stats?.connection_rate || 0), 0) / campaigns.length)
-      : 0;
+    totalAttempted > 0 ? Math.min(100, Math.round((totalConnected / totalAttempted) * 100)) : 0;
 
   const getStatusBadge = (status: CampaignStatus) => {
     switch (status) {
@@ -499,7 +506,7 @@ export function CampaignsView({ onEditorDirtyChange }: CampaignsViewProps) {
                   <div className="flex items-center gap-3 flex-wrap text-[11px] text-[var(--color-muted)]">
                     <span className="flex items-center gap-1 font-medium text-[var(--color-heading)]">
                       <Bot className="w-3.5 h-3.5 text-[var(--color-primary)]" />
-                      {cmp.calling_config.agent_id}
+                      {(cmp.calling_config as any).agent_name || agentName(cmp.calling_config.agent_id)}
                     </span>
                     {cmp.created_by_name && (
                       <>
@@ -523,7 +530,7 @@ export function CampaignsView({ onEditorDirtyChange }: CampaignsViewProps) {
                     <span className="opacity-30">•</span>
                     <span className="flex items-center gap-1">
                       <Clock className="w-3.5 h-3.5 text-[var(--color-primary)]" />
-                      {cmp.schedule.calling_start_time} - {cmp.schedule.calling_end_time} ({cmp.schedule.timezone.split("/").pop()})
+                      {cmp.schedule.calling_start_time} - {cmp.schedule.calling_end_time} ({cmp.schedule.timezone.replace("Asia/Calcutta", "Asia/Kolkata")})
                     </span>
                   </div>
                 </div>
@@ -539,9 +546,12 @@ export function CampaignsView({ onEditorDirtyChange }: CampaignsViewProps) {
                   <div className="w-full bg-[var(--color-surface-muted)] h-2 rounded-full overflow-hidden flex">
                     <div
                       style={{ width: `${Math.min(100, stats.completion_rate)}%` }}
-                      className="bg-[var(--color-primary)] h-full transition-all"
+                      className={`${getCampaignProgressView(stats).barClass} h-full transition-all`}
                     />
                   </div>
+                  {getCampaignProgressView(stats).note && (
+                    <p className="text-[10px] font-medium text-red-600">{getCampaignProgressView(stats).note}</p>
+                  )}
                   <div className="flex items-center justify-between text-[10px] text-[var(--color-muted)]">
                     <span>Connected: <strong className="text-emerald-600">{stats.connected} ({stats.connection_rate}%)</strong></span>
                     <span>Queued: <strong className="text-blue-600">{stats.queued}</strong></span>

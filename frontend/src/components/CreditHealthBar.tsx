@@ -82,7 +82,7 @@ export const CreditHealthBar: React.FC<CreditHealthBarProps> = ({
           )}
         </div>
         <div className="text-xs font-mono font-medium text-[var(--color-heading)]">
-          <span className="font-semibold text-sm">{usedMinutes.toLocaleString()}</span> / {totalMinutes.toLocaleString()} min ({usagePercentage.toFixed(1)}%)
+          <span className="font-semibold text-sm">{usedMinutes.toLocaleString(undefined, { maximumFractionDigits: 2 })}</span> / {totalMinutes.toLocaleString()} min ({usagePercentage.toFixed(1)}%)
         </div>
       </div>
 
@@ -97,7 +97,7 @@ export const CreditHealthBar: React.FC<CreditHealthBarProps> = ({
       <div className="flex justify-between items-center mt-2 text-[11px] text-[var(--color-muted)]">
         <span>0 min used</span>
         <span className="font-medium text-[var(--color-heading)]">
-          {remainingMinutes.toLocaleString()} minutes remaining
+          {remainingMinutes.toLocaleString(undefined, { maximumFractionDigits: 2 })} minutes remaining
         </span>
         <span>{totalMinutes.toLocaleString()} min cap</span>
       </div>

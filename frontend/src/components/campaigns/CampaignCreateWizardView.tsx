@@ -818,6 +818,10 @@ export function CampaignCreateWizardView({
         toast.error("Please enter a campaign name.");
         return;
       }
+      if (name.trim().length > 50) {
+        toast.error("Campaign name must be within 50 characters.");
+        return;
+      }
     } else if (step === 2) {
       if (!selectedAgentId) {
         toast.error("Please select an AI Voice Agent.");
@@ -1043,17 +1047,23 @@ export function CampaignCreateWizardView({
                 </h3>
 
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-[var(--color-heading)]">
-                    Campaign Name <span className="text-red-500">*</span>
-                  </label>
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-semibold text-[var(--color-heading)]">
+                      Campaign Name <span className="text-red-500">*</span>
+                    </label>
+                    <span className={`text-[11px] ${name.length >= 50 ? "text-amber-600 font-medium" : "text-[var(--color-muted)]"}`}>
+                      {name.length}/50
+                    </span>
+                  </div>
                   <input
                     type="text"
                     required
+                    maxLength={50}
                     value={name}
-                    onChange={(e) => setName(e.target.value)}
+                    onChange={(e) => setName(e.target.value.slice(0, 50))}
                     placeholder="e.g. Q3 Healthcare Provider Outreach"
                     className={`w-full px-3.5 py-2 text-xs rounded-md border bg-[var(--color-surface)] text-[var(--color-text)] font-medium focus:outline-none focus:ring-1 ${
-                      name.trim().length > 0 && !/^[A-Za-z]/.test(name.trim())
+                      (name.trim().length > 0 && !/^[A-Za-z]/.test(name.trim())) || name.trim().length > 50
                         ? "border-red-500 focus:ring-red-500"
                         : "border-[var(--color-border)] focus:ring-[var(--color-primary)]"
                     }`}
@@ -1061,6 +1071,11 @@ export function CampaignCreateWizardView({
                   {name.trim().length > 0 && !/^[A-Za-z]/.test(name.trim()) && (
                     <p className="text-xs font-medium text-red-500">
                       Campaign name must start with an alphabet letter (A-Z), not a number or special character.
+                    </p>
+                  )}
+                  {name.trim().length > 50 && (
+                    <p className="text-xs font-medium text-red-500">
+                      Campaign name must be within 50 characters.
                     </p>
                   )}
                   <p className="text-[11px] text-[var(--color-muted)]">

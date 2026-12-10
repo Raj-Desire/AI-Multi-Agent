@@ -24,7 +24,8 @@ import {
   MessageSquare,
   Shield,
   Volume2,
-  Cpu
+  Cpu,
+  Copy
 } from "lucide-react";
 import { PageHeader } from "./ui/PageHeader";
 import { Button } from "./ui/Button";
@@ -33,6 +34,7 @@ import { VoiceEngineBadge } from "./ui/VoiceEngineBadge";
 import { Alert } from "./ui/Alert";
 import { StatusIndicator } from "./ui/StatusIndicator";
 import { isDialableCustomAgent } from "../utils/agentFilters";
+import { resolveVoiceDisplay, resolveGreetingPreview } from "../utils/agentDisplay";
 import { DataTable, Column } from "./ui/DataTable";
 import { Drawer } from "./ui/Drawer";
 import { TranscriptChat } from "./ui/TranscriptChat";
@@ -503,7 +505,7 @@ export function AIAgentDialerView({
       render: (c) => (
         <div>
           <div className="font-semibold text-xs text-[var(--color-heading)] flex items-center gap-1">
-            <span>{c.agent_name || "Receptionist"}</span>
+            <span className="max-w-[180px] truncate" title={c.agent_name || "Receptionist"}>{c.agent_name || "Receptionist"}</span>
             <VoiceEngineBadge engine={c.voice_engine} />
           </div>
           <span className="text-[10px] text-[var(--color-muted)]">
@@ -517,7 +519,7 @@ export function AIAgentDialerView({
       header: "Destination",
       sortable: true,
       render: (c) => (
-        <span className="font-mono text-xs font-medium text-[var(--color-heading)]">
+        <span className="font-mono text-xs font-medium text-[var(--color-heading)] whitespace-nowrap">
           {c.to_number}
         </span>
       ),
@@ -527,7 +529,7 @@ export function AIAgentDialerView({
       header: "Caller ID",
       sortable: true,
       render: (c) => (
-        <span className="font-mono text-xs text-[var(--color-muted)]">
+        <span className="font-mono text-xs text-[var(--color-muted)] whitespace-nowrap">
           {c.from_number || "—"}
         </span>
       ),
@@ -711,7 +713,15 @@ export function AIAgentDialerView({
                 <div className="grid grid-cols-2 gap-2 text-[11px]">
                   <div className="flex items-center gap-1 text-[var(--color-muted)]">
                     <Volume2 className="w-3 h-3 text-[var(--color-primary)]" />
-                    <span>Voice: <strong className="text-[var(--color-heading)] font-mono">{selectedAgent.voice?.voice}</strong></span>
+                    {(() => {
+                      const v = resolveVoiceDisplay(selectedAgent.voice?.voice, selectedAgent.voice?.language);
+                      return (
+                        <span className="flex items-center gap-1.5">
+                          Voice: <strong className="text-[var(--color-heading)]">{v.name}</strong>
+                          {v.language && <Badge variant="neutral" size="sm">{v.language}</Badge>}
+                        </span>
+                      );
+                    })()}
                   </div>
                   {/* <div className="flex items-center gap-1 text-[var(--color-muted)]">
                     <Cpu className="w-3 h-3 text-[var(--color-primary)]" />
@@ -719,7 +729,11 @@ export function AIAgentDialerView({
                   </div> */}
                 </div>
                 <p className="text-[11px] text-[var(--color-muted)] italic line-clamp-2">
-                  "{selectedAgent.greeting}"
+                  "{resolveGreetingPreview(selectedAgent.greeting, {
+                    company_name: (selectedAgent as any).company_name || user?.org_name,
+                    agent_name: selectedAgent.name,
+                    agent_role: selectedAgent.role,
+                  })}"
                 </p>
               </div>
             )}
@@ -768,7 +782,7 @@ export function AIAgentDialerView({
                     setToNumber(sanitizePhoneNumber(pasted));
                   }}
                   disabled={calling}
-                  placeholder="+1 (555) 000-0000"
+                  placeholder="+91 98765 43210 (include country code)"
                   className="w-full h-10 px-3 text-sm font-mono bg-[var(--color-surface)] border border-[var(--color-border)] rounded-[var(--radius-main,0.375rem)] text-[var(--color-heading)] placeholder-[var(--color-muted)]/60 focus:outline-none focus:border-[var(--color-primary)]"
                 />
                 {toNumber.length > 0 && !calling && (
@@ -808,6 +822,7 @@ export function AIAgentDialerView({
             {/* Call Action Button */}
             <div className="pt-2">
               {!calling ? (
+                <>
                 <Button
                   variant="primary"
                   size="lg"
@@ -816,8 +831,14 @@ export function AIAgentDialerView({
                   leftIcon={<PhoneOutgoing className="w-4 h-4" />}
                   className="w-full font-semibold"
                 >
-                  Start AI Call ({selectedAgent?.name || "Select Agent"})
+                  Start AI Call
                 </Button>
+                {(!toNumber.trim() || !selectedAgent || !telephonyReady) && (
+                  <p className="mt-1.5 text-[11px] text-[var(--color-muted)] text-center">
+                    {!telephonyReady ? "Add a phone number in Phone & Voice to place calls." : !selectedAgent ? "Select an AI voice agent to continue." : "Enter a destination number to start the call."}
+                  </p>
+                )}
+                </>
               ) : (
                 <Button
                   variant="danger"
@@ -969,9 +990,9 @@ export function AIAgentDialerView({
                   </button>
                 )}
               </div>
-              <div className="p-3 border border-[var(--color-border)] rounded-[var(--radius-main,0.375rem)] space-y-3">
+              <div className="px-3 pt-4 pb-3 border border-[var(--color-border)] rounded-[var(--radius-main,0.375rem)] space-y-3">
                 {selectedCall.summary ? (
-                  <p className="text-xs leading-relaxed text-[var(--color-heading)]">{selectedCall.summary}</p>
+                  <p className="text-xs leading-relaxed text-[var(--color-heading)] pt-0.5">{selectedCall.summary}</p>
                 ) : (
                   <p className="text-xs text-[var(--color-muted)]">
                     {analyzingCall
@@ -1039,8 +1060,8 @@ export function AIAgentDialerView({
                 </div>
                 <div className="flex justify-between">
                   <span className="text-[var(--color-muted)]">Scope:</span>
-                  <span className="font-mono text-[var(--color-muted)]">
-                    {selectedCall.agent_scope || "ORGANIZATION"}
+                  <span className="text-[var(--color-muted)]">
+                    {(selectedCall.agent_scope || "ORGANIZATION").toLowerCase().replace(/^./, (c: string) => c.toUpperCase())}
                   </span>
                 </div>
               </div>
@@ -1074,8 +1095,21 @@ export function AIAgentDialerView({
                 </div>
                 <div className="flex justify-between">
                   <span className="text-[var(--color-muted)]">Call SID:</span>
-                  <span className="font-mono text-[var(--color-muted)] truncate max-w-[180px]">
-                    {selectedCall.call_sid || "—"}
+                  <span className="flex items-center gap-1.5 min-w-0">
+                    <span className="font-mono text-[var(--color-muted)] truncate max-w-[180px]" title={selectedCall.call_sid || ""}>
+                      {selectedCall.call_sid || "—"}
+                    </span>
+                    {selectedCall.call_sid && (
+                      <button
+                        type="button"
+                        aria-label="Copy call ID"
+                        title="Copy call ID"
+                        onClick={() => navigator.clipboard?.writeText(selectedCall.call_sid || "")}
+                        className="p-1 rounded text-[var(--color-muted)] hover:text-[var(--color-primary)] hover:bg-[var(--color-surface-muted)]"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </span>
                 </div>
                 <div className="flex justify-between">

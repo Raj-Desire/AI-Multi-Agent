@@ -151,6 +151,19 @@ export const AdminPanel: React.FC = () => {
     setError(null);
     setSuccessMsg(null);
 
+    const emailTaken = users.some((u) => (u.email || "").trim().toLowerCase() === email.trim().toLowerCase());
+    if (emailTaken) {
+      setError(`The email ${email.trim()} is already used by another account. Use a different email.`);
+      setIsSubmitting(false);
+      return;
+    }
+    const nameTaken = users.some((u) => (u.username || "").trim().toLowerCase() === username.trim().toLowerCase());
+    if (nameTaken) {
+      setError(`The username '${username.trim()}' is already taken. Choose a different username.`);
+      setIsSubmitting(false);
+      return;
+    }
+
     try {
       if (isSuperAdmin && role === "admin") {
         if (!inviteOrgId) {
@@ -396,6 +409,17 @@ export const AdminPanel: React.FC = () => {
               >
                 <Trash2 className="w-3.5 h-3.5" />
               </Button>
+            )}
+
+            {(isSelf || isProtectedAdmin) && (
+              <>
+                <Button variant="ghost" size="sm" disabled className="h-7 px-2 text-xs opacity-40" title={isSelf ? "You cannot deactivate your own account" : "Admin accounts cannot be deactivated here"} aria-label="Deactivate unavailable">
+                  <UserX className="w-3.5 h-3.5" />
+                </Button>
+                <Button variant="ghost" size="sm" disabled className="h-7 px-2 text-xs opacity-40" title={isSelf ? "You cannot remove your own account" : "Admin accounts cannot be removed here"} aria-label="Remove unavailable">
+                  <Trash2 className="w-3.5 h-3.5" />
+                </Button>
+              </>
             )}
           </div>
         );

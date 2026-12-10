@@ -56,7 +56,8 @@ import {
   AlertCircle,
   Save,
   Sparkles,
-  Coins
+  Coins,
+  LayoutDashboard
 } from "lucide-react";
 
 function MainContent() {
@@ -194,6 +195,12 @@ function MainContent() {
 
   const getPageTitle = () => {
     switch (currentTab) {
+      case "role_dashboard":
+        return {
+          title: "Dashboard",
+          sub: "Workspace overview, call outcomes & agent activity",
+          icon: LayoutDashboard,
+        };
       case "dashboard":
         return {
           title: "Calling Console",
@@ -268,9 +275,9 @@ function MainContent() {
         };
       default:
         return {
-          title: "Calling Console",
-          sub: "Voice Calling Platform",
-          icon: PhoneCall,
+          title: "Dashboard",
+          sub: "Workspace overview",
+          icon: LayoutDashboard,
         };
     }
   };

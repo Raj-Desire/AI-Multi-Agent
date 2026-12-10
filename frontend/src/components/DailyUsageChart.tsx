@@ -10,12 +10,28 @@ interface DailyUsageChartProps {
 }
 
 export const DailyUsageChart: React.FC<DailyUsageChartProps> = ({
-  metrics,
+  metrics: rawMetrics,
   days,
   onDaysChange,
   className = ''
 }) => {
   const [hoveredDay, setHoveredDay] = useState<DailyUsageMetric | null>(null);
+
+  // Continuous dates: fill days without calls with a zero entry so the X axis never jumps
+  const metrics = React.useMemo(() => {
+    if (rawMetrics.length === 0) return rawMetrics;
+    const byDate = new Map(rawMetrics.map((m) => [m.date_key, m]));
+    const filled: DailyUsageMetric[] = [];
+    const end = new Date();
+    for (let i = days - 1; i >= 0; i--) {
+      const d = new Date(end.getFullYear(), end.getMonth(), end.getDate() - i);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      filled.push(byDate.get(key) || { date_key: key, total_seconds: 0, total_minutes: 0, total_tokens: 0, call_count: 0 });
+    }
+    // keep any returned day outside the generated window
+    rawMetrics.forEach((m) => { if (!filled.some((f) => f.date_key === m.date_key)) filled.push(m); });
+    return filled.sort((a, b) => a.date_key.localeCompare(b.date_key));
+  }, [rawMetrics, days]);
 
   // Find max minutes for relative bar height scaling
   const maxMinutes = Math.max(5, ...metrics.map((m) => m.total_minutes));
@@ -73,15 +89,23 @@ export const DailyUsageChart: React.FC<DailyUsageChartProps> = ({
           )}
 
           {/* Bar Chart Container */}
-          <div className="h-44 flex items-end gap-1.5 pt-6 pb-2 px-1">
+          <div className="flex">
+          {/* Y axis */}
+          <div className="h-44 pt-6 pb-2 pr-2 flex flex-col justify-between text-[9px] font-mono text-[var(--color-muted)] text-right shrink-0" aria-hidden="true">
+            <span>{maxMinutes.toFixed(1)} min</span>
+            <span>{(maxMinutes / 2).toFixed(1)}</span>
+            <span>0</span>
+          </div>
+          <div className="h-44 flex-1 flex items-end gap-1.5 pt-6 pb-2 px-1 border-l border-[var(--color-border)]">
             {metrics.map((m, idx) => {
-              const heightPercent = Math.max(8, (m.total_minutes / maxMinutes) * 100);
+              const heightPercent = m.total_minutes > 0 ? Math.max(4, (m.total_minutes / maxMinutes) * 100) : 2;
               const isHovered = hoveredDay?.date_key === m.date_key;
 
               return (
                 <div
                   key={m.date_key || idx}
                   className="flex-1 flex flex-col items-center h-full justify-end group cursor-pointer"
+                  title={`${m.date_key}: ${m.total_minutes.toFixed(2)} min`}
                   onMouseEnter={() => setHoveredDay(m)}
                   onMouseLeave={() => setHoveredDay(null)}
                 >
@@ -106,6 +130,7 @@ export const DailyUsageChart: React.FC<DailyUsageChartProps> = ({
                 </div>
               );
             })}
+          </div>
           </div>
         </div>
       )}

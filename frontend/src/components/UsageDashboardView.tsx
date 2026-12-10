@@ -50,7 +50,8 @@ export const UsageDashboardView: React.FC = () => {
     try {
       setLoadingAudit(true);
       const logs = await fetchApi<CreditAuditLog[]>('/credits/my-org/audit?limit=50');
-      setAuditLogs(logs);
+      // Zero-change events carry no information for the client, so they are not listed
+      setAuditLogs((logs || []).filter((l) => l.delta_minutes !== 0 || l.action === 'plan_change' || l.action === 'toggle_enforcement'));
       setShowAuditModal(true);
     } catch (err: any) {
       setError(err.message || 'Failed to load credit history.');
@@ -140,7 +141,14 @@ export const UsageDashboardView: React.FC = () => {
         description="Real-time multi-tenant telephony consumption, shared organization credit balances, and resource quotas."
         badge={
           <Badge variant="primary" size="sm">
-            {dashboardData?.plan_name || 'Standard'} Plan
+            {(() => {
+              // A capped pool must never be labelled "Unlimited": drop the word when credits are enforced.
+              let name = String(dashboardData?.plan_name || 'Standard').trim();
+              if (dashboardData?.is_credit_enforced !== false && /unlimited/i.test(name)) {
+                name = name.replace(/unlimited/i, '').replace(/\s{2,}/g, ' ').trim() || 'Standard';
+              }
+              return /plan$/i.test(name) ? name : `${name} Plan`;
+            })()}
           </Badge>
         }
         actions={
@@ -199,7 +207,7 @@ export const UsageDashboardView: React.FC = () => {
             <Clock className="w-4 h-4 text-blue-500" />
           </div>
           <div className="text-2xl font-bold font-mono text-[var(--color-heading)]">
-            {dashboardData?.used_minutes.toFixed(1) || '0.0'}
+            {dashboardData?.used_minutes.toFixed(2) || '0.0'}
             <span className="text-xs font-normal text-[var(--color-muted)] ml-1">min</span>
           </div>
           <div className="text-[11px] text-[var(--color-muted)] mt-1">
@@ -214,7 +222,7 @@ export const UsageDashboardView: React.FC = () => {
             <CheckCircle className="w-4 h-4 text-emerald-500" />
           </div>
           <div className="text-2xl font-bold font-mono text-emerald-500">
-            {dashboardData?.remaining_minutes.toFixed(1) || '0.0'}
+            {dashboardData?.remaining_minutes.toFixed(2) || '0.0'}
             <span className="text-xs font-normal text-[var(--color-muted)] ml-1">min</span>
           </div>
           <div className="text-[11px] text-[var(--color-muted)] mt-1">

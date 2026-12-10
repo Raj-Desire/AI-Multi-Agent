@@ -48,10 +48,10 @@ export function TranscriptChat({ turns, agentName, customerName, className = "" 
           <span className="w-5 h-5 rounded-full bg-[var(--color-surface-muted)] border border-[var(--color-border)] flex items-center justify-center">
             <Bot className="w-3 h-3 text-[var(--color-primary)]" />
           </span>
-          <span className="font-medium text-[var(--color-heading)]">{agentName || "AI Agent"}</span>
+          <span className="font-medium text-[var(--color-heading)] truncate max-w-[45%] whitespace-nowrap" title={agentName || "AI Agent"}>{agentName || "AI Agent"}</span>
         </span>
         <span className="flex items-center gap-1.5">
-          <span className="font-medium text-[var(--color-heading)]">{customerName || "Customer"}</span>
+          <span className="font-medium text-[var(--color-heading)] truncate whitespace-nowrap" title={customerName || "Customer"}>{customerName || "Customer"}</span>
           <span className="w-5 h-5 rounded-full bg-emerald-100 dark:bg-emerald-900/40 flex items-center justify-center">
             <User className="w-3 h-3 text-emerald-600" />
           </span>

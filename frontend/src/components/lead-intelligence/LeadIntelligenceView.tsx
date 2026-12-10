@@ -100,7 +100,7 @@ export function LeadIntelligenceView() {
   const [leadsPage, setLeadsPage] = useState<number>(1);
   const [leadsPageSize] = useState<number>(20);
   const [leadsTotalPages, setLeadsTotalPages] = useState<number>(1);
-  const [leadsSortBy, setLeadsSortBy] = useState<string>("last_call_at");
+  const [leadsSortBy, setLeadsSortBy] = useState<string>("lead_score");
   const [leadsSortOrder, setLeadsSortOrder] = useState<"asc" | "desc">("desc");
 
   // Callback Queue State
