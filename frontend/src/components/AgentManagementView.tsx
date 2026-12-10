@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
-import { fetchApi } from "../api-client";
+import { fetchApi, authenticateSocket } from "../api-client";
 import { useVoiceCatalogNames } from "./agent-creator/useVoiceLabel";
 import { POPULAR_SONIC_VOICES } from "./agent-creator/constants";
 import { AgentConfig, AvailableAgentsResponse, TwilioConfig, VoiceTelemetryEvent, ConversationTurnMessage } from "../types";
@@ -478,6 +478,7 @@ export function AgentManagementView({ onNavigateToDialer, onEditorDirtyChange }:
     const rawApiBase = import.meta.env.VITE_API_BASE_URL || `http://${window.location.hostname}:8000/api/v1`;
     const wsUrl = rawApiBase.replace(/^http/, "ws").replace(/\/api\/v1\/?$/, "") + `/api/v1/voice/telemetry/${sessionId}`;
     const ws = new WebSocket(wsUrl);
+    authenticateSocket(ws);
 
     ws.onmessage = (e) => {
       try {

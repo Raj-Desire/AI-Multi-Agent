@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
-import { fetchApi } from "../api-client";
+import { fetchApi, authenticateSocket } from "../api-client";
 import { AgentConfig, TwilioConfig, VoiceTelemetryEvent, ConversationTurnMessage } from "../types";
 import {
   Bot,
@@ -172,6 +172,7 @@ export function VoiceAgentView() {
     // Connect to backend telemetry stream
     const wsUrl = rawApiBase.replace(/^http/, "ws").replace(/\/api\/v1\/?$/, "") + `/api/v1/voice/telemetry/${sessionId}`;
     const ws = new WebSocket(wsUrl);
+    authenticateSocket(ws);
 
     ws.onopen = () => {
       console.log(`[Telemetry] Connected to session ${sessionId}`);

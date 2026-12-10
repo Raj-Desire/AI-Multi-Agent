@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
-import { fetchApi, LIVE } from "../api-client";
+import { fetchApi, LIVE, authenticateSocket } from "../api-client";
 import { TelephonyNumberOption, PROVIDER_MARKET_LABEL, TwilioConfig, CallRecord, AvailableAgentsResponse, AgentConfig, VoiceTelemetryEvent, ConversationTurnMessage } from "../types";
 import { useAuth } from "../context/AuthContext";
 import {
@@ -257,6 +257,7 @@ export function AIAgentDialerView({
     const rawApiBase = import.meta.env.VITE_API_BASE_URL || `http://${window.location.hostname}:8000/api/v1`;
     const wsUrl = rawApiBase.replace(/^http/, "ws").replace(/\/api\/v1\/?$/, "") + `/api/v1/voice/telemetry/${sessionId}`;
     const ws = new WebSocket(wsUrl);
+    authenticateSocket(ws);
 
     ws.onmessage = (e) => {
       try {

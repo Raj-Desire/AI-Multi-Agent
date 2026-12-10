@@ -11,6 +11,7 @@ router = APIRouter(prefix="/organization/theme", tags=["Organization Theme Studi
 
 ASSET_KEYS = ("logo_url", "logo_dark_url", "favicon_url")
 ASSET_PATH = "/api/v1/organization/theme/asset"
+ALLOWED_ASSET_TYPES = {"image/png", "image/jpeg", "image/webp", "image/gif", "image/x-icon", "image/vnd.microsoft.icon", "image/svg+xml"}
 
 
 def _slim_theme(theme: Dict[str, Any], organization_id: str) -> Dict[str, Any]:
@@ -51,13 +52,19 @@ async def get_theme_asset(organization_id: str, asset_key: str):
     if not isinstance(value, str) or not value.startswith("data:") or "," not in value:
         raise HTTPException(status_code=404, detail="Theme asset not found.")
     header, encoded = value.split(",", 1)
-    media_type = header[5:].split(";")[0] or "image/png"
+    media_type = (header[5:].split(";")[0] or "image/png").strip().lower()
+    if media_type not in ALLOWED_ASSET_TYPES:
+        raise HTTPException(status_code=404, detail="Theme asset not found.")
     try:
         body = base64.b64decode(encoded) if ";base64" in header else encoded.encode("utf-8")
     except Exception:
         raise HTTPException(status_code=404, detail="Theme asset is not valid.")
-    return Response(content=body, media_type=media_type,
-                    headers={"Cache-Control": "public, max-age=31536000, immutable"})
+    return Response(content=body, media_type=media_type, headers={
+        "Cache-Control": "public, max-age=31536000, immutable",
+        "X-Content-Type-Options": "nosniff",
+        # Even if an image carries script (SVG), opening it directly runs it in a sandbox with no network or storage.
+        "Content-Security-Policy": "default-src 'none'; sandbox",
+    })
 
 
 @router.get("", response_model=OrganizationThemeConfig)

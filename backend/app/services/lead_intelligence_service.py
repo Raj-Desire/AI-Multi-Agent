@@ -1943,6 +1943,12 @@ class LeadIntelligenceService:
         output = io.StringIO()
         writer = csv.writer(output, quoting=csv.QUOTE_MINIMAL)
 
+        def _safe(v):
+            """Spreadsheet apps run cells starting with = + - @ as formulas; prefix them so values stay plain text."""
+            if isinstance(v, str) and v[:1] in ("=", "+", "-", "@", "\t", "\r"):
+                return "'" + v
+            return v
+
         headers = [
             "Prospect Name",
             "Company",
@@ -1963,7 +1969,7 @@ class LeadIntelligenceService:
         writer.writerow(headers)
 
         for lead in res.items:
-            writer.writerow([
+            writer.writerow([_safe(c) for c in [
                 lead.full_name,
                 lead.company or "",
                 lead.phone_number,
@@ -1979,7 +1985,7 @@ class LeadIntelligenceService:
                 lead.next_action or "",
                 lead.prospect_status,
                 lead.summary or ""
-            ])
+            ]])
 
         return output.getvalue()
 

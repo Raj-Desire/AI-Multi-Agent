@@ -1,6 +1,7 @@
 from typing import List, Optional, Dict, Any
 from fastapi import APIRouter, Depends, Request, Query
 from app.core.dependencies import TenantContext, get_tenant_context, get_current_user
+from app.core.permissions import require_permission
 from app.schemas.call import MakeCallRequest, CallResponse, slim_call_dict
 from app.schemas.common import ApiResponse
 from app.services.call_service import CallService
@@ -15,7 +16,7 @@ call_service = CallService(twilio_repo, call_repo)
 def get_call_service() -> CallService:
     return call_service
 
-@router.post("", response_model=ApiResponse[CallResponse])
+@router.post("", response_model=ApiResponse[CallResponse], dependencies=[Depends(require_permission("campaigns", "create"))])
 async def make_call(
     payload: MakeCallRequest,
     ctx: TenantContext = Depends(get_tenant_context),
@@ -38,9 +39,32 @@ async def _own_campaign_ids(ctx: TenantContext, current_user: Dict[str, Any]) ->
     return {c.id for c in items}
 
 
+def _calls_restricted(current_user: Dict[str, Any]) -> bool:
+    """True when the user may only see calls they placed (Lead Intelligence scope other than "all")."""
+    from app.core.permissions import get_scope
+    return get_scope(current_user, "lead_intelligence") != "all"
+
+
+def _call_is_mine(call: Any, current_user: Dict[str, Any], own_campaigns: set) -> bool:
+    get = (lambda k: call.get(k)) if isinstance(call, dict) else (lambda k: getattr(call, k, None))
+    from app.core.permissions import owns
+    return owns(current_user, get("user_id")) or bool(get("campaign_id") and get("campaign_id") in own_campaigns)
+
+
+async def filter_visible_calls(calls: list, ctx: TenantContext, current_user: Dict[str, Any]) -> list:
+    if ctx.role == "superadmin" or not _calls_restricted(current_user):
+        return calls
+    own = await _own_campaign_ids(ctx, current_user)
+    return [c for c in calls if _call_is_mine(c, current_user, own)]
+
+
 async def _assert_call_visible(call, ctx: TenantContext, current_user: Dict[str, Any]) -> None:
     from fastapi import HTTPException
-    return None
+    if ctx.role == "superadmin" or not _calls_restricted(current_user):
+        return None
+    own = await _own_campaign_ids(ctx, current_user)
+    if not _call_is_mine(call, current_user, own):
+        raise HTTPException(status_code=403, detail="Permission denied: you can only access calls you placed.")
 
 
 @router.get("/token", response_model=ApiResponse[dict])
@@ -187,6 +211,7 @@ async def list_calls(
     - `prospect_id`: filter by prospect
     """
     calls = await service.list_calls(ctx, call_type=type, light=not full)
+    calls = await filter_visible_calls(calls, ctx, current_user)
     if campaign_id:
         calls = [c for c in calls if c.campaign_id == campaign_id]
     if prospect_id:

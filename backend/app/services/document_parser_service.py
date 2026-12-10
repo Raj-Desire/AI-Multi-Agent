@@ -6,11 +6,18 @@ then splits into semantic chunks with sliding window overlap for phone call late
 
 import io
 import re
+import zipfile
 from typing import List, Tuple, Optional
 import pypdf
 import docx
 from docx.table import Table
 from docx.text.paragraph import Paragraph
+
+
+MAX_PDF_PAGES = 500
+MAX_DOCX_UNCOMPRESSED_BYTES = 100 * 1024 * 1024  # a DOCX is a zip: refuse decompression bombs
+MAX_ZIP_RATIO = 200
+MAX_CHUNKS = 2000
 
 
 class DocumentParserService:
@@ -24,6 +31,8 @@ class DocumentParserService:
         pages_content: List[Tuple[int, str]] = []
         try:
             reader = pypdf.PdfReader(io.BytesIO(file_bytes))
+            if len(reader.pages) > MAX_PDF_PAGES:
+                raise ValueError(f"PDF has too many pages (limit {MAX_PDF_PAGES}).")
             for idx, page in enumerate(reader.pages):
                 text = page.extract_text() or ""
                 clean_text = DocumentParserService._clean_extracted_text(text)
@@ -38,6 +47,13 @@ class DocumentParserService:
         """
         Extracts text paragraphs from DOCX bytes.
         """
+        try:
+            infos = zipfile.ZipFile(io.BytesIO(file_bytes)).infolist()
+        except zipfile.BadZipFile:
+            raise ValueError("The Word document is corrupt or not a .docx file.")
+        total = sum(i.file_size for i in infos)
+        if total > MAX_DOCX_UNCOMPRESSED_BYTES or total > max(len(file_bytes), 1) * MAX_ZIP_RATIO:
+            raise ValueError("The Word document expands to an unreasonable size and was rejected.")
         doc = docx.Document(io.BytesIO(file_bytes))
         blocks: List[str] = []
 
@@ -183,7 +199,11 @@ class DocumentParserService:
                 if end >= len(words):
                     break
                 start += (chunk_size_words - overlap_words)
+            if len(chunks) > MAX_CHUNKS:
+                break
 
+        if len(chunks) > MAX_CHUNKS:
+            raise ValueError(f"Document is too large to index (limit {MAX_CHUNKS} sections). Split it into smaller files.")
         return chunks
 
     @staticmethod

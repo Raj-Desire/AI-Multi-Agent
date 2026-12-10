@@ -114,6 +114,10 @@ class CallService:
         if not available_numbers:
             raise HTTPException(status_code=400, detail="No valid phone numbers configured.")
 
+        if from_number:
+            _d = lambda n: "".join(c for c in (n or "") if c.isdigit())
+            if _d(from_number) not in {_d(n) for n in available_numbers}:
+                raise HTTPException(status_code=400, detail="The selected caller number does not belong to your organization.")
         selected_from = (from_number or available_numbers[0]).strip()
 
         # Resolve selected AI Agent or fallback to primary/default

@@ -29,9 +29,14 @@ def _is_dev_environment() -> bool:
 
 def _resolve_jwt_secret() -> str:
     secret = (os.getenv("JWT_SECRET") or "").strip()
-    strict = (os.getenv("STRICT_SECRETS") or "").strip().lower() in ("1", "true", "yes")
+    # Strict by default: a missing or publicly known secret lets anyone forge any user's token. Only an explicit
+    # STRICT_SECRETS=false (a temporary migration switch) allows the legacy fallback.
+    strict = (os.getenv("STRICT_SECRETS") or "true").strip().lower() not in ("0", "false", "no")
 
     if secret and secret not in _LEAKED_DEFAULT_SECRETS:
+        if strict and len(secret) < 32 and not _is_dev_environment():
+            raise RuntimeError("JWT_SECRET is too short. Use at least 32 random characters "
+                               "(python -c \"import secrets; print(secrets.token_hex(32))\").")
         return secret
 
     if not secret and _is_dev_environment():
@@ -42,9 +47,9 @@ def _resolve_jwt_secret() -> str:
         return secrets.token_hex(32)
 
     # Here the secret is either missing in a deployed environment or is the publicly known legacy value. Older
-    # deployments run on that value and their stored credentials are encrypted with a key derived from it, so
-    # refusing to boot by default would be an outage. It is allowed with a loud warning until the rotation steps in
-    # docs/DATABASE_HARDENING_REPORT.md are done; STRICT_SECRETS=true then turns it into a hard startup error.
+    # deployments encrypted stored credentials with a key derived from it: before upgrading, set a real JWT_SECRET and
+    # ENCRYPTION_KEY and run scripts/reencrypt_credentials.py (see docs/DATABASE_HARDENING_REPORT.md). STRICT_SECRETS=false
+    # keeps the legacy fallback with a loud warning while that migration is pending.
     if strict:
         raise RuntimeError(
             "JWT_SECRET is missing or a publicly known value. Set a unique random secret "
@@ -182,9 +187,16 @@ def verify_password_constant_time(plain_password: str, hashed_password: Optional
     return verify_password(plain_password, hashed_password)
 
 
+def derive_key(purpose: str) -> bytes:
+    """A separate HMAC key per purpose, so a token minted for one use is never valid for another."""
+    return hashlib.sha256(f"{purpose}:".encode() + JWT_SECRET.encode()).digest()
+
+
 # ---------------------------------------------------------------------------
 # Access tokens
 # ---------------------------------------------------------------------------
+
+MAX_SESSION_DAYS = float(os.getenv("MAX_SESSION_DAYS", "7"))  # absolute limit across refreshes
 
 def create_access_token(data: Dict[str, Any], expires_delta: Optional[timedelta] = None) -> str:
     to_encode = data.copy()

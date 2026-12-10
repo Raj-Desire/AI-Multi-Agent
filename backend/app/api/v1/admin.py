@@ -129,6 +129,11 @@ async def reset_user_password(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="You do not have permission to manage users from another organization."
             )
+        if target_user.get("role") in ["admin", "superadmin"]:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Org Admins cannot reset passwords of Admin accounts. Contact Super Admin."
+            )
 
     success = await UserRepository.update_password(user_id, req.new_password)
     if not success:

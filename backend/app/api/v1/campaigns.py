@@ -409,10 +409,29 @@ async def trigger_dial_now(
 from fastapi import WebSocket, WebSocketDisconnect
 from app.voice.events import telemetry_broadcaster
 
-@router.websocket("/{campaign_id}/stream")
+# Separate router: the REST router's HTTP-bearer dependencies cannot run on a WebSocket, so the stream authenticates itself.
+ws_router = APIRouter(prefix="/campaigns", tags=["Campaigns & Outbound Dialer"])
+
+
+@ws_router.websocket("/{campaign_id}/stream")
 async def campaign_events_websocket(websocket: WebSocket, campaign_id: str):
-    """Real-time WebSocket stream for campaign live status and execution updates."""
-    await websocket.accept()
+    """Real-time WebSocket stream for campaign live status and execution updates (first message must be an auth message)."""
+    from app.voice.ws_auth import authenticate_socket, release_stream_slot, stream_slot
+    from app.core.permissions import get_scope, owns
+    user = await authenticate_socket(websocket)
+    if not user:
+        return
+    allowed = False
+    try:
+        campaign = await campaign_service.get_campaign(tenant_context_from_user(user), campaign_id)  # org-scoped lookup
+        scope = get_scope(user, "campaigns")
+        allowed = scope == "all" or owns(user, campaign.created_by_user_id, campaign.created_by)
+    except Exception:
+        allowed = user.get("role") == "superadmin"
+    if not allowed or not stream_slot(user["id"]):
+        await websocket.send_json({"type": "error", "message": "Not found", "fatal": True})
+        await websocket.close(code=1008)
+        return
     q = await telemetry_broadcaster.subscribe(f"campaign_{campaign_id}")
     recv_task = asyncio.create_task(websocket.receive_text())
     try:
@@ -431,4 +450,5 @@ async def campaign_events_websocket(websocket: WebSocket, campaign_id: str):
         pass
     finally:
         recv_task.cancel()
+        release_stream_slot(user["id"])
         await telemetry_broadcaster.unsubscribe(f"campaign_{campaign_id}", q)

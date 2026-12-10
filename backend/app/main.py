@@ -26,7 +26,7 @@ from app.api.v1.activity import router as activity_router
 from app.api.v1.agents import router as agents_router
 from app.api.v1.voice import router as voice_router
 from app.api.v1.prospects import router as prospects_router
-from app.api.v1.campaigns import router as campaigns_router
+from app.api.v1.campaigns import router as campaigns_router, ws_router as campaigns_ws_router
 from app.api.v1.lead_intelligence import router as lead_intelligence_router
 from app.api.v1.knowledge import router as knowledge_router
 from app.api.v1.think_proxy import router as think_proxy_router
@@ -112,14 +112,29 @@ app = FastAPI(
 
 # Compress JSON responses (agent lists, call lists, theme ...): ~80% smaller over the network
 app.add_middleware(GZipMiddleware, minimum_size=1024)
+# Explicit origins only. ALLOWED_ORIGINS is a comma-separated list (e.g. https://app.example.com). Local development
+# hosts and the Azure Static Web Apps domain are always allowed. Authentication is a bearer header, not a cookie, so
+# credentialed CORS is not needed.
+_extra_origins = [o.strip().rstrip("/") for o in (os.getenv("ALLOWED_ORIGINS") or "").split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origin_regex=".*",
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=_extra_origins,
+    allow_origin_regex=r"^(https?://(localhost|127\.0\.0\.1)(:\d+)?|https://[a-z0-9-]+\.azurestaticapps\.net)$",
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "ngrok-skip-browser-warning"],
     max_age=86400,
 )
+
+
+@app.middleware("http")
+async def security_headers(request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    return response
 
 app.include_router(auth_router, prefix="/api/v1")
 app.include_router(admin_router, prefix="/api/v1")
@@ -136,6 +151,7 @@ app.include_router(agents_router, prefix="/api/v1")
 app.include_router(voice_router, prefix="/api/v1")
 app.include_router(prospects_router, prefix="/api/v1")
 app.include_router(campaigns_router, prefix="/api/v1")
+app.include_router(campaigns_ws_router, prefix="/api/v1")
 app.include_router(lead_intelligence_router, prefix="/api/v1")
 app.include_router(knowledge_router, prefix="/api/v1")
 app.include_router(gateway_router, prefix="/api/v1")
@@ -150,14 +166,23 @@ from fastapi.responses import Response
 async def favicon():
     return Response(status_code=204)
 
+_LAST_HEALTH_TICK = 0.0
+HEALTH_TICK_MIN_INTERVAL_SECONDS = 30.0
+
+
 @app.get("/health/live")
 async def health_live():
-    # Asynchronously evaluate active campaign queues on health/cron ping
-    # This guarantees sleeping/free-tier servers immediately process scheduled campaigns
-    try:
-        from app.services.campaign_dialer import campaign_dialer_engine
-        asyncio.create_task(campaign_dialer_engine.tick())
-    except Exception:
-        pass
+    # A cron ping still wakes sleeping/free-tier servers and evaluates campaign queues, but this public endpoint
+    # can start a dialer cycle at most once per interval, so repeated hits cannot force extra database/dial work.
+    global _LAST_HEALTH_TICK
+    import time as _time
+    now = _time.monotonic()
+    if now - _LAST_HEALTH_TICK >= HEALTH_TICK_MIN_INTERVAL_SECONDS:
+        _LAST_HEALTH_TICK = now
+        try:
+            from app.services.campaign_dialer import campaign_dialer_engine
+            asyncio.create_task(campaign_dialer_engine.tick())
+        except Exception:
+            pass
     return {"status": "ok"}
 
