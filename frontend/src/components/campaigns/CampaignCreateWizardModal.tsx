@@ -660,6 +660,10 @@ export function CampaignCreateWizardModal({
         toast.error("Please enter a campaign name.");
         return false;
       }
+      if (name.trim().length > 50) {
+        toast.error("Campaign name must be within 50 characters.");
+        return false;
+      }
     }
     if (currentStep === 2) {
       if (!selectedAgentId) {
@@ -851,16 +855,22 @@ export function CampaignCreateWizardModal({
                 </div>
 
                 <div className="space-y-1.5 text-left">
-                  <label className="text-xs font-semibold text-[var(--color-heading)]">
-                    Campaign Name <span className="text-red-500">*</span>
-                  </label>
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-semibold text-[var(--color-heading)]">
+                      Campaign Name <span className="text-red-500">*</span>
+                    </label>
+                    <span className={`text-[11px] ${name.length >= 50 ? "text-amber-600 font-medium" : "text-[var(--color-muted)]"}`}>
+                      {name.length}/50
+                    </span>
+                  </div>
                   <input
                     type="text"
+                    maxLength={50}
                     value={name}
-                    onChange={(e) => setName(e.target.value)}
+                    onChange={(e) => setName(e.target.value.slice(0, 50))}
                     placeholder="e.g., Q3 High-Value Enterprise Outreach"
                     className={`w-full px-3 py-2 text-sm rounded-md border bg-[var(--color-surface)] text-[var(--color-text)] focus:outline-none focus:ring-1 ${
-                      name.trim().length > 0 && !/^[A-Za-z]/.test(name.trim())
+                      (name.trim().length > 0 && !/^[A-Za-z]/.test(name.trim())) || name.trim().length > 50
                         ? "border-red-500 focus:ring-red-500"
                         : "border-[var(--color-border)] focus:ring-[var(--color-primary)]"
                     }`}
@@ -868,6 +878,11 @@ export function CampaignCreateWizardModal({
                   {name.trim().length > 0 && !/^[A-Za-z]/.test(name.trim()) && (
                     <p className="text-xs font-medium text-red-500">
                       Campaign name must start with an alphabet letter (A-Z), not a number or special character.
+                    </p>
+                  )}
+                  {name.trim().length > 50 && (
+                    <p className="text-xs font-medium text-red-500">
+                      Campaign name must be within 50 characters.
                     </p>
                   )}
                 </div>

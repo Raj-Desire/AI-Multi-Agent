@@ -7,6 +7,8 @@ import {
   HelpCircle,
   PhoneOff,
   ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
   ChevronLeft,
   ChevronRight,
   Phone,
@@ -239,7 +241,7 @@ export function LeadTable({
                 >
                   <div className="flex items-center gap-1">
                     <span>Prospect</span>
-                    <ArrowUpDown className="w-3 h-3 opacity-60" />
+                    {sortBy === "name" ? (sortOrder === "desc" ? <ArrowDown className="w-3 h-3 text-[var(--color-primary)]" aria-label="Sorted descending" /> : <ArrowUp className="w-3 h-3 text-[var(--color-primary)]" aria-label="Sorted ascending" />) : <ArrowUpDown className="w-3 h-3 opacity-60" />}
                   </div>
                 </th>
                 <th
@@ -248,7 +250,7 @@ export function LeadTable({
                 >
                   <div className="flex items-center gap-1">
                     <span>Campaign</span>
-                    <ArrowUpDown className="w-3 h-3 opacity-60" />
+                    {sortBy === "campaign" ? (sortOrder === "desc" ? <ArrowDown className="w-3 h-3 text-[var(--color-primary)]" aria-label="Sorted descending" /> : <ArrowUp className="w-3 h-3 text-[var(--color-primary)]" aria-label="Sorted ascending" />) : <ArrowUpDown className="w-3 h-3 opacity-60" />}
                   </div>
                 </th>
                 <th
@@ -257,7 +259,7 @@ export function LeadTable({
                 >
                   <div className="flex items-center gap-1">
                     <span>Agent</span>
-                    <ArrowUpDown className="w-3 h-3 opacity-60" />
+                    {sortBy === "agent" ? (sortOrder === "desc" ? <ArrowDown className="w-3 h-3 text-[var(--color-primary)]" aria-label="Sorted descending" /> : <ArrowUp className="w-3 h-3 text-[var(--color-primary)]" aria-label="Sorted ascending" />) : <ArrowUpDown className="w-3 h-3 opacity-60" />}
                   </div>
                 </th>
                 <th
@@ -265,8 +267,8 @@ export function LeadTable({
                   className="py-3 px-3 cursor-pointer hover:text-[var(--color-text)] transition-colors"
                 >
                   <div className="flex items-center gap-1">
-                    <span>Called by</span>
-                    <ArrowUpDown className="w-3 h-3 opacity-60" />
+                    <span className="whitespace-nowrap">Called by</span>
+                    {sortBy === "called_by" ? (sortOrder === "desc" ? <ArrowDown className="w-3 h-3 text-[var(--color-primary)]" aria-label="Sorted descending" /> : <ArrowUp className="w-3 h-3 text-[var(--color-primary)]" aria-label="Sorted ascending" />) : <ArrowUpDown className="w-3 h-3 opacity-60" />}
                   </div>
                 </th>
                 <th className="py-3 px-3">Outcome</th>
@@ -277,7 +279,7 @@ export function LeadTable({
                 >
                   <div className="flex items-center gap-1">
                     <span>Score</span>
-                    <ArrowUpDown className="w-3 h-3 opacity-60" />
+                    {sortBy === "lead_score" ? (sortOrder === "desc" ? <ArrowDown className="w-3 h-3 text-[var(--color-primary)]" aria-label="Sorted descending" /> : <ArrowUp className="w-3 h-3 text-[var(--color-primary)]" aria-label="Sorted ascending" />) : <ArrowUpDown className="w-3 h-3 opacity-60" />}
                   </div>
                 </th>
                 <th
@@ -286,7 +288,7 @@ export function LeadTable({
                 >
                   <div className="flex items-center gap-1">
                     <span>Last Call</span>
-                    <ArrowUpDown className="w-3 h-3 opacity-60" />
+                    {sortBy === "last_call_at" ? (sortOrder === "desc" ? <ArrowDown className="w-3 h-3 text-[var(--color-primary)]" aria-label="Sorted descending" /> : <ArrowUp className="w-3 h-3 text-[var(--color-primary)]" aria-label="Sorted ascending" />) : <ArrowUpDown className="w-3 h-3 opacity-60" />}
                   </div>
                 </th>
                 <th className="py-3 px-3">Next Action</th>
@@ -317,7 +319,7 @@ export function LeadTable({
                       <div className="font-semibold text-[var(--color-heading)] text-xs flex items-center gap-1.5 group-hover:text-[var(--color-primary)] transition-colors">
                         <span>{lead.full_name}</span>
                       </div>
-                      <div className="text-[11px] text-[var(--color-muted)] font-mono">
+                      <div className="text-[11px] text-[var(--color-muted)] font-mono whitespace-nowrap">
                         {lead.phone_number}
                       </div>
                     </div>
@@ -349,7 +351,7 @@ export function LeadTable({
                         <span className="w-5 h-5 rounded-full bg-[var(--color-primary)]/10 text-[var(--color-primary)] flex items-center justify-center shrink-0">
                           <Bot className="w-3 h-3" />
                         </span>
-                        <span className="truncate max-w-[130px]">
+                        <span className="truncate max-w-[190px]">
                           {lead.agent_name || "Voice Assistant"}
                         </span>
                       </span>
@@ -426,7 +428,7 @@ export function LeadTable({
                           </div>
                         }
                       >
-                        <span className="inline-block max-w-[200px] truncate text-xs font-medium text-[var(--color-heading)] cursor-help">
+                        <span className="block max-w-[240px] line-clamp-2 break-words text-xs font-medium text-[var(--color-heading)] cursor-help">
                           {lead.next_action || "Follow up with prospect"}
                         </span>
                       </Tooltip>

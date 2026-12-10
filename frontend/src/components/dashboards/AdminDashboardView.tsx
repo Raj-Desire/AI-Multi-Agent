@@ -22,6 +22,7 @@ import { Card, CardHeader, CardTitle, CardContent } from "../ui/Card";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { fetchApi, invalidateApiCache, LIVE } from "../../api-client";
+import { isActiveAgent } from "../../utils/agentFilters";
 import {
   LeadKPISummary,
   LeadOutcomeDistributionResponse,
@@ -239,7 +240,7 @@ export const AdminDashboardView: React.FC<{
               <span className="text-2xl font-bold text-foreground">
                 {loading ? "..." : callbacks}
               </span>
-              <span className="text-xs text-muted-foreground">in database</span>
+              <span className="text-xs text-muted-foreground">scheduled</span>
             </div>
             <p className="text-[11px] text-muted-foreground mt-2">Scheduled directly from voice calls</p>
           </CardContent>
@@ -342,16 +343,16 @@ export const AdminDashboardView: React.FC<{
               <div className="flex items-center justify-between">
                 <span className="text-muted-foreground flex items-center gap-1.5">
                   <BrainCircuit className="w-3.5 h-3.5 text-primary" />
-                  Fleet Agents in DB
+                  Agents
                 </span>
-                <span className="font-semibold text-foreground">{agents.length} configured</span>
+                <span className="font-semibold text-foreground">{agents.filter(isActiveAgent).length} active</span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-muted-foreground flex items-center gap-1.5">
                   <Megaphone className="w-3.5 h-3.5 text-blue-500" />
                   Active Campaigns
                 </span>
-                <span className="font-semibold text-foreground">{campaigns.length} campaigns</span>
+                <span className="font-semibold text-foreground">{campaigns.filter((c) => c.status === "running").length} running</span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-muted-foreground flex items-center gap-1.5">
@@ -404,7 +405,7 @@ export const AdminDashboardView: React.FC<{
                     {cmp.name}
                   </option>
                 ))}
-                <option value="unassigned">Direct / Inbound Calls</option>
+                <option value="unassigned">Direct Calls (no campaign)</option>
               </select>
 
               {/* Search Box */}
@@ -451,8 +452,12 @@ export const AdminDashboardView: React.FC<{
                     const safePage = Math.min(currentPage, totalPages);
                     const startIndex = (safePage - 1) * pageSize;
                     return filteredCalls.slice(startIndex, startIndex + pageSize).map((call) => {
-                    const campaignName = call.campaign_id ? (campaignNameMap.get(call.campaign_id) || call.campaign_id) : "Direct Inbound";
-                    const displayContact = call.to_number || call.from_number || "Caller";
+                    const isOutbound = !!call.campaign_id || (call as any).direction === "outbound" || !!call.agent_id;
+                    const campaignName = call.campaign_id
+                      ? (campaignNameMap.get(call.campaign_id) || "Campaign")
+                      : isOutbound ? "Direct / Outbound" : "Direct Inbound";
+                    // Show the other party: destination for outbound calls, caller for inbound
+                    const displayContact = (isOutbound ? call.to_number : call.from_number) || call.to_number || call.from_number || "Caller";
 
                     return (
                       <tr key={call.id} className="hover:bg-muted/40 transition-colors">

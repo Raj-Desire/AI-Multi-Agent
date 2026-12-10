@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { fetchApi, LIVE } from "../../api-client";
+import { useAgentNames } from "../../hooks/useAgentNames";
+import { getCampaignProgressView } from "../../utils/campaignProgress";
 import {
   Campaign,
   CampaignMember,
@@ -44,7 +46,8 @@ import {
   FileText,
   Flame,
   RotateCcw,
-  Headphones
+  Headphones,
+  Pencil
 } from "lucide-react";
 import { CallDetailDrawer } from "./CallDetailDrawer";
 import { CampaignCharts } from "./CampaignCharts";
@@ -57,11 +60,32 @@ interface CampaignDetailViewProps {
   onEditCampaign?: (campaign: Campaign) => void;
 }
 
+const DAY_ORDER = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+
+/** "Monday ... Friday" -> "Mon-Fri"; other sets -> "Mon, Wed, Sat" */
+function formatCallingDays(days: string[] = []): string {
+  const idx = DAY_ORDER.map((d, i) => (days.some((x) => x.toLowerCase() === d.toLowerCase()) ? i : -1)).filter((i) => i >= 0);
+  if (idx.length === 0) return "—";
+  if (idx.length === 7) return "Every day";
+  const consecutive = idx.every((v, i) => i === 0 || v === idx[i - 1] + 1);
+  const short = (i: number) => DAY_ORDER[i].slice(0, 3);
+  return consecutive && idx.length > 2 ? `${short(idx[0])}-${short(idx[idx.length - 1])}` : idx.map(short).join(", ");
+}
+
+/** One app-wide date style: 04 Nov 2026 */
+function formatScheduleDate(value?: string | null): string {
+  if (!value) return "";
+  const d = new Date(value);
+  if (isNaN(d.getTime())) return value;
+  return d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+}
+
 export function CampaignDetailView({
   campaignId,
   onBack,
   onEditCampaign,
 }: CampaignDetailViewProps) {
+  const agentName = useAgentNames();
   const [campaign, setCampaign] = useState<Campaign | null>(null);
   const [members, setMembers] = useState<CampaignMember[]>([]);
   const [events, setEvents] = useState<CampaignEvent[]>([]);
@@ -772,9 +796,12 @@ export function CampaignDetailView({
         <div className="w-full bg-[var(--color-surface-muted)] h-2.5 rounded-full overflow-hidden flex">
           <div
             style={{ width: `${Math.min(100, stats.completion_rate)}%` }}
-            className="bg-[var(--color-primary)] h-full transition-all duration-700"
+            className={`${getCampaignProgressView(stats).barClass} h-full transition-all duration-700`}
           />
         </div>
+        {getCampaignProgressView(stats).note && (
+          <p className="text-[11px] font-medium text-red-600">{getCampaignProgressView(stats).note}</p>
+        )}
         <div className="flex items-center justify-between text-[11px] text-[var(--color-muted)] pt-1">
           <span>{stats.connected} Connected</span>
           <span>•</span>
@@ -1229,7 +1256,7 @@ export function CampaignDetailView({
             <div className="p-4 bg-[var(--color-surface-muted)] rounded-xl border border-[var(--color-border)] space-y-2.5">
               <span className="font-bold text-[var(--color-heading)] block text-xs">Calling Rules & Concurrency</span>
               <p className="text-[var(--color-muted)]">
-                Assigned Agent: <strong className="text-[var(--color-heading)]">{campaign.calling_config.agent_id}</strong>
+                Assigned Agent: <strong className="text-[var(--color-heading)]">{(campaign.calling_config as any).agent_name || agentName(campaign.calling_config.agent_id)}</strong>
               </p>
               <p className="text-[var(--color-muted)]">
                 Caller Phone Number: <strong className="font-mono text-[var(--color-heading)]">{campaign.calling_config.caller_phone_number}</strong>
@@ -1241,7 +1268,7 @@ export function CampaignDetailView({
                 Max Attempts Per Contact: <strong className="text-[var(--color-heading)]">{campaign.calling_config.max_attempts_per_prospect}</strong>
               </p>
               <p className="text-[var(--color-muted)]">
-                Retry Cooldown Delay: <strong className="text-[var(--color-heading)]">{campaign.calling_config.retry_delay_minutes} minutes</strong>
+                Retry Cooldown Delay: <strong className="text-[var(--color-heading)]">{campaign.calling_config.max_attempts_per_prospect <= 1 || !campaign.calling_config.retry_delay_minutes ? "Not applicable" : `${campaign.calling_config.retry_delay_minutes} minutes`}</strong>
               </p>
             </div>
 
@@ -1249,13 +1276,14 @@ export function CampaignDetailView({
               <div className="flex items-center justify-between gap-2">
                 <span className="font-bold text-[var(--color-heading)] block text-xs">Schedule & Timezone Rules</span>
                 {(campaign.status === "draft" || campaign.status === "scheduled") && (
-                  <Button variant="outline" size="sm" onClick={() => setShowScheduleEditor(true)} className="text-[11px] h-6 px-2">
+                  <Button variant="outline" size="sm" onClick={() => setShowScheduleEditor(true)} className="text-[11px] h-7 px-2.5 gap-1 font-semibold border-[var(--color-primary)]/40 text-[var(--color-primary)]">
+                    <Pencil className="w-3 h-3" />
                     Edit Schedule
                   </Button>
                 )}
               </div>
               <p className="text-[var(--color-muted)]">
-                Allowed Calling Days: <strong className="text-[var(--color-heading)]">{campaign.schedule.calling_days.join(", ")}</strong>
+                Allowed Calling Days: <strong className="text-[var(--color-heading)]">{formatCallingDays(campaign.schedule.calling_days)}</strong>
               </p>
               <p className="text-[var(--color-muted)]">
                 Daily Window: <strong className="text-[var(--color-heading)]">{campaign.schedule.calling_start_time} - {campaign.schedule.calling_end_time}</strong>
@@ -1264,10 +1292,10 @@ export function CampaignDetailView({
                 Configured Timezone: <strong className="text-[var(--color-heading)]">{campaign.schedule.timezone}</strong>
               </p>
               <p className="text-[var(--color-muted)]">
-                Start Date: <strong className="text-[var(--color-heading)]">{campaign.schedule.start_date || "Immediate"}</strong>
+                Start Date: <strong className="text-[var(--color-heading)]">{formatScheduleDate(campaign.schedule.start_date) || "Immediate"}</strong>
               </p>
               <p className="text-[var(--color-muted)]">
-                End Date: <strong className="text-[var(--color-heading)]">{campaign.schedule.end_date || "No Expiration"}</strong>
+                End Date: <strong className="text-[var(--color-heading)]">{formatScheduleDate(campaign.schedule.end_date) || "No Expiration"}</strong>
               </p>
             </div>
           </div>

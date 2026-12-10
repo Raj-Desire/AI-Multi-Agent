@@ -22,7 +22,7 @@ class ProspectSelectionFilter(BaseModel):
 
 
 class CreateCampaignRequest(BaseModel):
-    name: str = Field(..., min_length=2, max_length=150, description="Campaign Name")
+    name: str = Field(..., min_length=2, max_length=50, description="Campaign Name")
     description: Optional[str] = None
     calling_config: CampaignCallingConfig
     schedule: CampaignSchedule
@@ -35,14 +35,28 @@ class CreateCampaignRequest(BaseModel):
         cleaned = v.strip()
         if not cleaned:
             raise ValueError("Campaign name cannot be empty.")
+        if len(cleaned) > 50:
+            raise ValueError("Campaign name must be within 50 characters.")
         return cleaned
 
 
 class UpdateCampaignRequest(BaseModel):
-    name: Optional[str] = None
+    name: Optional[str] = Field(None, min_length=2, max_length=50, description="Campaign Name")
     description: Optional[str] = None
     calling_config: Optional[CampaignCallingConfig] = None
     schedule: Optional[CampaignSchedule] = None
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("Campaign name cannot be empty.")
+        if len(cleaned) > 50:
+            raise ValueError("Campaign name must be within 50 characters.")
+        return cleaned
 
 
 class AddCampaignMembersRequest(BaseModel):

@@ -138,6 +138,9 @@ export const ThemeDiagnosticsTab: React.FC<{ theme: OrganizationThemeConfig }> =
   const primaryOnSurfaceContrast = checkContrast(theme.colors.primary, theme.colors.surface || "#ffffff");
   const textOnBackgroundContrast = checkContrast(theme.colors.text || "#1e293b", theme.colors.background || "#fafafa");
   const headingOnSurfaceContrast = checkContrast(theme.colors.heading || "#0f172a", theme.colors.surface || "#ffffff");
+  // Same pairs the Semantic Color Tokens cards check, so both places always agree
+  const secondaryOnSurfaceContrast = checkContrast(theme.colors.secondary, theme.colors.surface || "#ffffff");
+  const accentOnSurfaceContrast = checkContrast(theme.colors.accent, theme.colors.surface || "#ffffff");
 
   const runDiagnostics = () => {
     setIsRunning(true);
@@ -149,7 +152,13 @@ export const ThemeDiagnosticsTab: React.FC<{ theme: OrganizationThemeConfig }> =
 
   const getPageComplianceStatus = (page: PageAuditItem) => {
     // If contrast is poor, flag warning
-    if (!primaryOnSurfaceContrast.isAccessibleAA && !textOnBackgroundContrast.isAccessibleAA) {
+    if (
+      !primaryOnSurfaceContrast.isAccessibleAA ||
+      !textOnBackgroundContrast.isAccessibleAA ||
+      !headingOnSurfaceContrast.isAccessibleAA ||
+      !secondaryOnSurfaceContrast.isAccessibleAA ||
+      !accentOnSurfaceContrast.isAccessibleAA
+    ) {
       return { status: "warning", label: "Low Contrast Warning" };
     }
     return { status: "pass", label: "Passed Compliant" };
