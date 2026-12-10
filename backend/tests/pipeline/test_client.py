@@ -703,26 +703,6 @@ FILLER = "એક ક્ષણ, હું જોઉં છું."
 
 
 @pytest.mark.asyncio
-async def test_watchdog_filler_once_when_model_stalls():
-    stall = asyncio.Event()
-    sleep = FakeSleep()
-    llm = FakeLLM([stall, TextDelta("જવાબ.")])
-    client, rec, _ = await make(llm=llm, sleep=sleep)
-    await caller_says(client, "પ્રશ્ન")
-    await until(lambda: sleep.calls)
-    assert sleep.calls == [3.5] and assistant_lines(rec) == []
-    sleep.release.set()
-    await until(lambda: FILLER in assistant_lines(rec))
-    stall.set()
-    await settle(client)
-    assert assistant_lines(rec) == [FILLER, "જવાબ."]
-    assert sleep.calls == [3.5]
-    assert all(m.get("content") != FILLER for m in client._history)
-    assert client._history[-1] == {"role": "assistant", "content": "જવાબ."}
-    assert rec.count("agent_speaking") == 1 and rec.count("audio_done") == 1
-
-
-@pytest.mark.asyncio
 async def test_watchdog_silent_when_reply_already_speaking():
     gate = asyncio.Event()
     sleep = FakeSleep()
@@ -735,38 +715,6 @@ async def test_watchdog_silent_when_reply_already_speaking():
     gate.set()
     await settle(client)
     assert FILLER not in assistant_lines(rec)
-
-
-@pytest.mark.asyncio
-async def test_watchdog_silent_after_interruption():
-    stall = asyncio.Event()
-    sleep = FakeSleep()
-    client, rec, _ = await make(llm=FakeLLM([stall, TextDelta("જવાબ.")]), sleep=sleep)
-    await caller_says(client, "પ્રશ્ન")
-    await until(lambda: sleep.calls)
-    await client._on_speech_started()
-    await client._on_stt_transcript("ના ના રાહ જુઓ", False, False)  # interruption, turn not complete yet
-    sleep.release.set()
-    stall.set()
-    await settle(client)
-    assert assistant_lines(rec) == []
-
-
-@pytest.mark.asyncio
-async def test_watchdog_filler_during_slow_tool_call(monkeypatch):
-    tool_gate = asyncio.Event()
-    calls = slow_answer(monkeypatch, tool_gate)
-    sleep = FakeSleep()
-    llm = ValidatingLLM([ToolCall("c1", "search_knowledge", "{}")], [TextDelta("મળી ગયું.")])
-    client, rec, _ = await make(llm=llm, sleep=sleep)
-    await caller_says(client, "માહિતી શોધો")
-    await until(lambda: calls)
-    sleep.release.set()
-    await until(lambda: FILLER in assistant_lines(rec))
-    tool_gate.set()
-    await settle(client)
-    assert assistant_lines(rec) == [FILLER, "મળી ગયું."]
-    assert all(m.get("content") != FILLER for m in client._history)
 
 
 @pytest.mark.asyncio
@@ -1054,27 +1002,6 @@ async def test_pacing_protected_goodbye_plays_completely_and_paced():
     assert log[-1] == ("done", pytest.approx(2.0))
 
 
-@pytest.mark.asyncio
-async def test_pacing_watchdog_filler_is_paced():
-    clock = FakeClock()
-    stall = asyncio.Event()
-    sleep = FakeSleep()
-    tts = SizedTTS({FILLER: 1.0, "જવાબ.": 1.0})
-    client, rec, _ = await make(llm=FakeLLM([stall, TextDelta("જવાબ.")]), tts=tts, clock=clock, sleep=sleep)
-    log = timed(client, clock, rec)
-    await caller_says(client, "પ્રશ્ન")
-    await until(lambda: sleep.calls)
-    sleep.release.set()
-    await until(lambda: sum(1 for k, _ in log if k == "audio") == 10)
-    stall.set()
-    await settle(client)
-    audio = [t for k, t in log if k == "audio"]
-    assert len(audio) == 20
-    assert audio[9] == pytest.approx(0.6)   # filler handed out in real time
-    assert audio[10] == pytest.approx(0.7)  # the reply follows it on one timeline
-    assert log[-1] == ("done", pytest.approx(2.0))
-
-
 # ---------------- fix wave 2: voice activity alone is never announced ----------------
 @pytest.mark.asyncio
 async def test_speech_started_without_words_is_not_announced():
@@ -1298,34 +1225,6 @@ async def test_language_model_timing_and_token_use_are_logged(caplog):
 
 
 # ---------------- latency: hold line during a tool round, prompt-cache warm-up, tool log ----------------
-@pytest.mark.asyncio
-async def test_tool_round_speaks_one_hold_line_before_the_reply_and_keeps_it_out_of_history():
-    tts = FakeTTS()
-    gate = asyncio.Event()  # the model's second request is slow, as it is for real
-    client, rec, _ = await make(llm=FakeLLM([ToolCall("c1", "nope", "{}")], [gate, TextDelta("ઠીક.")]), tts=tts)
-    await caller_says(client, "મારી જન્મતારીખ")
-    await until(lambda: tts.spoken)
-    assert tts.spoken == [pc.FILLER_LINE]  # spoken while the second request is still waiting
-    gate.set()
-    await settle(client)
-    assert tts.spoken == [pc.FILLER_LINE, "ઠીક."]
-    assert [m for m in client._history if m["role"] == "assistant" and m.get("content")] == [
-        {"role": "assistant", "content": "ઠીક."}]
-
-
-@pytest.mark.asyncio
-async def test_hold_line_is_spoken_once_across_several_tool_rounds():
-    tts = FakeTTS()
-    gate = asyncio.Event()
-    llm = FakeLLM([ToolCall("c1", "nope", "{}")], [gate, ToolCall("c2", "nope", "{}")], [TextDelta("ઠીક.")])
-    client, rec, _ = await make(llm=llm, tts=tts)
-    await caller_says(client, "પ્રશ્ન")
-    await until(lambda: tts.spoken)
-    gate.set()
-    await settle(client)
-    assert tts.spoken.count(pc.FILLER_LINE) == 1 and tts.spoken[-1] == "ઠીક."
-
-
 @pytest.mark.asyncio
 async def test_no_hold_line_when_the_model_already_spoke_before_the_tool():
     tts = FakeTTS()
@@ -1687,3 +1586,16 @@ async def test_caller_text_is_stored_before_the_model_runs_and_refreshed_each_tu
     await caller_says(client, "હા")
     await settle(client)
     assert client._numerology_state["last_caller_text"] == "હા"
+
+
+@pytest.mark.asyncio
+async def test_no_one_moment_filler_is_ever_spoken_while_the_model_or_a_tool_is_slow():
+    tts = FakeTTS()
+    gate = asyncio.Event()
+    client, rec, _ = await make(llm=FakeLLM([ToolCall("c1", "nope", "{}")], [gate, TextDelta("ઠીક.")]), tts=tts)
+    await caller_says(client, "મારી જન્મતારીખ")
+    await asyncio.sleep(0.3)
+    assert tts.spoken == []  # nothing is said while the reply is still being prepared
+    gate.set()
+    await settle(client)
+    assert tts.spoken == ["ઠીક."] and pc.FILLER_LINE == ""

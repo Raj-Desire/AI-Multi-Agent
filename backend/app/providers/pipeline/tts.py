@@ -103,6 +103,14 @@ class StreamingTTS:
         self._log_guard: Optional[LogGuard] = None  # keeps the key out of connection logs while open
 
     # ---- connection ----
+    def _note_refusal(self, status_code: Optional[int], body: str) -> None:
+        """An account with no credits is remembered, so the next calls use the voice agent instead."""
+        from app.voice_stack import cartesia_credit_guard as guard
+
+        if guard.looks_like_no_credits(status_code, body):
+            guard.mark_exhausted(self._api_key)
+            logger.warning("[Speaking] the voice account has no credits left; the next calls will use the voice agent")
+
     def _headers(self) -> dict:
         return {AUTH_HEADER: self._api_key.strip(), VERSION_HEADER: self._api_version}
 
@@ -135,6 +143,7 @@ class StreamingTTS:
                     return ws
                 except Exception as exc:  # noqa: BLE001
                     last = exc
+                    self._note_refusal(getattr(getattr(exc, "response", None), "status_code", None), "")
             logger.warning("[Speaking] connection failed (%s)", type(last).__name__)
             raise TtsUnavailable("Voice engine service unavailable")
 
@@ -288,6 +297,7 @@ class StreamingTTS:
             ) as client:
                 resp = await client.post(self._bytes_url, json=body, headers=self._headers())
             if resp.status_code != 200 or not resp.content:
+                self._note_refusal(resp.status_code, resp.text if resp.status_code != 200 else "")
                 raise TtsUnavailable("Voice engine service unavailable")
             return resp.content
         except TtsUnavailable:

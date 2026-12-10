@@ -65,6 +65,13 @@ async def lifespan(app: FastAPI):
 
     recovery_task = asyncio.create_task(_recover_pending_analytics())
 
+    # Keep the platform's Cartesia voice agent pre-built and switch every call to it before the speech credits run out
+    # (CARTESIA_BALANCE_MONITOR=false turns this off).
+    monitor_task = None
+    if os.getenv("CARTESIA_BALANCE_MONITOR", "true").lower() not in ("false", "0", "no"):
+        from app.services.cartesia_balance_monitor import run_forever as _cartesia_monitor
+        monitor_task = asyncio.create_task(_cartesia_monitor())
+
     # Check concurrency warning for in-process think proxy registry
     think_proxy_flag = os.getenv("ORCHESTRATOR_THINK_PROXY", "false").lower() in ("true", "1", "yes")
     workers_str = os.getenv("WEB_CONCURRENCY") or os.getenv("WORKERS") or "1"
@@ -79,6 +86,9 @@ async def lifespan(app: FastAPI):
         )
 
     yield
+
+    if monitor_task is not None:
+        monitor_task.cancel()
 
     # Graceful shutdown of dialer worker
     try:

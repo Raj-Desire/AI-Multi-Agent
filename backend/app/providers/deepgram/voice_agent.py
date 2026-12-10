@@ -249,10 +249,21 @@ class DeepgramVoiceAgentClient:
         self._welcome_event.clear()
         self._settings_applied_event.clear()
 
+    last_audio_sent_at: float = 0.0
+    SILENCE_AFTER_S = 2.0
+    SILENCE_FRAME = b"\xff" * 160  # 20 ms of mu-law silence
+
+    async def send_silence_if_idle(self) -> None:
+        """The engine drops the session if it hears no audio for ~10-15 s (a long greeting plays while the caller's
+        line sends nothing). Quiet frames keep it alive without changing what the caller hears."""
+        if self.is_ready and self._ws and time.monotonic() - self.last_audio_sent_at >= self.SILENCE_AFTER_S:
+            await self.send_audio(self.SILENCE_FRAME * 25)  # 0.5 s
+
     async def send_audio(self, raw_audio_bytes: bytes):
         """Streams raw audio bytes (mulaw, 8kHz) directly to Deepgram."""
         if not self.is_ready or not self._ws:
             return
+        self.last_audio_sent_at = time.monotonic()
         try:
             await self._ws.send(raw_audio_bytes)
         except Exception as e:

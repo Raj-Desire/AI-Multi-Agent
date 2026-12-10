@@ -4,6 +4,8 @@ Error texts stay vendor-neutral because the model may repeat them to the caller.
 """
 
 import json
+import random
+import re
 import time
 from typing import Any, Dict
 
@@ -59,14 +61,14 @@ NUMEROLOGY_FUNCTIONS = [
 
 # Spoken by the call itself, from pre-rendered audio, the moment the caller confirms the date (see the gateway), so the
 # caller hears it at once instead of after the model's thinking time. The agent never says it.
-WAITING_LINE = "હું તમારી જન્મતારીખ જોઉં છું, એક મિનિટ ચાલુ રાખજો…"
+WAITING_LINE = "અમે Numerology અનુસાર તમારી Birthday ચેક કરી રહ્યા છીએ."
 
 NAMED_READING_FUNCTION = {
     "name": "calculate_graha_reading",
     "description": (
         "Calculate the caller's weak Grahas. Call it ONLY after parse_birth_date returned status 'confirm' and the "
         "caller said yes. It uses the confirmed date; never do this arithmetic yourself. The result has the Grahas "
-        "with their approved points in 'graha_reading', and 2 or 3 more in 'more_points'."
+        "with one complete sentence each in 'graha_reading', and 'say_exactly', the text to speak word for word."
     ),
     "parameters": {
         "type": "object",
@@ -139,6 +141,9 @@ def run_calculate(raw_args: Any, state: Dict[str, Any], named: bool = False) -> 
     out: Dict[str, Any] = {"dob": result.dob, "weak_grahas": [knowledge.graha_name(n) for n in result.missing]}
     if named:
         out.update(_named_reading(result, state))
+        # What the agent speaks, word for word. The waiting line is part of it unless the call already played it.
+        lead = "" if state.get("waiting_line_played") else WAITING_LINE + " "
+        out["say_exactly"] = lead + " ".join([out["intro"]] * bool(out.get("intro")) + [r["point"] for r in out["graha_reading"]])
     else:
         out["first_reading"] = _first_reading(result, state)
     return json.dumps(out, ensure_ascii=False)
@@ -147,30 +152,47 @@ def run_calculate(raw_args: Any, state: Dict[str, Any], named: bool = False) -> 
 MAX_NAMED_GRAHAS = 3
 
 
-def _named_reading(result: Any, state: Dict[str, Any]) -> Dict[str, Any]:
-    """Up to 3 weak Grahas with one approved point each, plus 3 more approved points for a follow-up round.
+_LEAD = re.compile(r"^તમારી જન્મતારીખમાં\s+(\S+)\s+ગ્રહનું સંતુલન નબળું હોવાથી\s+")
 
-    The points are the specialist's approved notes, picked here so the model never has to look them up (each lookup is
-    a full round trip the caller waits through). A point is never handed out twice in one call.
+
+def _short_point(graha: str, sentence: str) -> str:
+    """'તમારી જન્મતારીખમાં સૂર્ય ગ્રહનું સંતુલન નબળું હોવાથી X' -> 'સૂર્ય ગ્રહ નબળો હોવાથી X' (the opening is said once for all)."""
+    m = _LEAD.match(sentence)
+    return f"{graha} ગ્રહ નબળો હોવાથી {sentence[m.end():]}" if m else sentence
+
+
+def _intro(names: list) -> str:
+    joined = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " અને " + names[-1]
+    return f"તમારી જન્મતારીખ મુજબ {joined} ગ્રહનું સ્થાન નબળું છે."
+
+
+def _named_reading(result: Any, state: Dict[str, Any]) -> Dict[str, Any]:
+    """Up to 3 weak Grahas, each as ONE complete sentence of the client's own text (the sentence that names the Graha
+    and what it weakens). The rest of that Graha's text is kept for when the caller asks about it (run_get_traits).
+
+    Only these sentences are handed over (no loose one-line notes), so the model has nothing else to speak from.
     """
     cached = state.get("named_reading")
     if cached and cached[0] == result.dob:
         return cached[1]
     used = state.setdefault("used", set())
     used_texts = state.setdefault("used_texts", set())
-
-    def take(number: int) -> Any:
-        picked = knowledge.pick_traits(number, used, count=1, exclude_texts=used_texts)
-        if not picked:
-            return None
-        used.add(picked[0].id)
-        used_texts.add(picked[0].text_gu)
-        return picked[0].text_gu
-
-    chosen = result.missing[:MAX_NAMED_GRAHAS]
-    reading = [{"graha": knowledge.graha_name(n), "point": p} for n in chosen if (p := take(n))]
-    more = [{"graha": knowledge.graha_name(n), "point": p} for n in chosen if (p := take(n))]
-    out = {"graha_reading": reading, "more_points": more}
+    spoken = state.setdefault("spoken_sentences", {})
+    reading = []
+    for n in result.missing[:MAX_NAMED_GRAHAS]:
+        sentences = knowledge.client_sentences(n)
+        if sentences:
+            spoken[n] = {sentences[0]}
+            reading.append({"graha": knowledge.graha_name(n), "point": _short_point(knowledge.graha_name(n), sentences[0])})
+            continue
+        picked = knowledge.pick_traits(n, used, count=1, exclude_texts=used_texts)  # no client text for this Graha
+        if picked:
+            used.add(picked[0].id)
+            used_texts.add(picked[0].text_gu)
+            reading.append({"graha": knowledge.graha_name(n), "point": picked[0].text_gu})
+    out = {"graha_reading": reading}
+    if reading:
+        out["intro"] = _intro([r["graha"] for r in reading])
     state["named_reading"] = (result.dob, out)
     return out
 
@@ -221,6 +243,13 @@ def run_get_traits(raw_args: Any, state: Dict[str, Any]) -> str:
         return "That is not one of the nine Grahas. Ask the caller which Graha they mean."
     if number not in result.missing:
         return "That number is present in the chart, and there is no approved note for it. Offer the specialist."
+    if state.get("named_reading") and knowledge.client_sentences(number):
+        done = state.setdefault("spoken_sentences", {}).setdefault(number, set())
+        rest = [x for x in knowledge.client_sentences(number) if x not in done]
+        if not rest:
+            return "You have already told the caller everything about this Graha. Offer the meeting with the specialist."
+        done.update(rest)
+        return json.dumps({"graha": knowledge.graha_name(number), "remaining_description": rest}, ensure_ascii=False)
     used = state.setdefault("used", set())
     used_texts = state.setdefault("used_texts", set())
     traits = knowledge.pick_traits(number, used, count=_count(raw_args), exclude_texts=used_texts)

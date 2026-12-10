@@ -21,37 +21,69 @@ BLOCKED_MESSAGE = "Voice plan setup incomplete for this organization. Ask your a
 BLOCKED_OUTCOME = "BLOCKED_MODEL_SETUP"
 
 
-def should_use_cartesia_voice_agent(profile: ResolvedVoiceProfile) -> bool:
-    """True when the call should route to Cartesia's native Voice Agent (bypassing Azure LLM & Deepgram STT).
+def _pipeline_ready(profile: ResolvedVoiceProfile) -> bool:
+    """The custom pipeline needs the organization's own language model settings."""
+    return bool(profile.llm_endpoint and profile.llm_api_key and profile.llm_deployment)
 
-    Triggers when:
-    - Cartesia key (tts_key) is available and Cartesia voices are enabled, AND
-    - Either superadmin set credit_priority='voice_agent_first', OR
-    - Remaining character/token credits have dropped below CARTESIA_CREDIT_SWITCH_THRESHOLD (500).
-    """
-    if getattr(profile, "voice_access", "both") not in ("cartesia", "both"):
-        return False
-    if not getattr(profile, "tts_key", None):
-        return False
-    if getattr(profile, "credit_priority", "credits_first") == "voice_agent_first":
-        return True
+
+def _speech_low(profile: ResolvedVoiceProfile) -> bool:
     remaining = getattr(profile, "tts_credits_remaining", None)
     return remaining is not None and remaining < CARTESIA_CREDIT_SWITCH_THRESHOLD
 
 
+def _agent_possible(profile: ResolvedVoiceProfile) -> bool:
+    """The Cartesia voice agent can take calls: Cartesia voices allowed, a key, and its own balance not empty."""
+    return (
+        getattr(profile, "voice_access", "both") in ("cartesia", "both")
+        and bool(getattr(profile, "tts_key", None))
+        and getattr(profile, "cartesia_agent_usable", True)
+    )
+
+
+def _pipeline_possible(profile: ResolvedVoiceProfile) -> bool:
+    """The custom pipeline can take calls: its model settings exist and, for Cartesia-only voices, speech credits remain."""
+    if not _pipeline_ready(profile):
+        return False
+    return not (getattr(profile, "voice_access", "both") == "cartesia" and _speech_low(profile))
+
+
+def should_use_cartesia_voice_agent(profile: ResolvedVoiceProfile) -> bool:
+    """True when this call should run on Cartesia's native voice agent (instead of the custom pipeline).
+
+    The two engines back each other up, each billed from its own balance:
+    - voice_agent_first: the agent, until its own balance is empty; then the custom pipeline.
+    - credits_first: the custom pipeline, until its speech credits run low; then the agent.
+    An engine that cannot take calls is never chosen, so there is no ping-pong and no call goes to an empty balance.
+    """
+    if not _agent_possible(profile):
+        return False
+    if getattr(profile, "credit_priority", "credits_first") == "voice_agent_first":
+        return True
+    return _speech_low(profile)
+
+
+BALANCE_EXHAUSTED = "voice_balance_exhausted"
+BALANCE_BLOCKED_MESSAGE = "Voice service balance is used up for this organization. Ask your administrator to add balance."
+
+
 def economy_blocked_reason(profile: ResolvedVoiceProfile) -> Optional[str]:
-    """A neutral reason code when the organization is on the Economy plan but is missing required settings
-    (its own language model settings, or a Cartesia key when Cartesia voices are enabled); None otherwise."""
+    """A neutral reason code when the Economy organization has no engine left that can take a call: missing settings
+    (MODEL_SETUP_INCOMPLETE) or both balances empty (BALANCE_EXHAUSTED); None when at least one engine can run."""
     if getattr(profile, "voice_engine", "managed") != "custom":
         return None
     voice_access = getattr(profile, "voice_access", "both")
-    if voice_access in ("cartesia", "both") and not getattr(profile, "tts_key", None):
+    has_tts_key = bool(getattr(profile, "tts_key", None))
+    if voice_access in ("cartesia", "both") and not has_tts_key:
         return MODEL_SETUP_INCOMPLETE
-    if should_use_cartesia_voice_agent(profile):
-        return None
-    if profile.llm_endpoint and profile.llm_api_key and profile.llm_deployment:
-        return None
+    if should_use_cartesia_voice_agent(profile) or _pipeline_possible(profile):
+        return None  # the engine this call will use can run
+    if voice_access in ("cartesia", "both") and not getattr(profile, "cartesia_agent_usable", True):
+        return BALANCE_EXHAUSTED  # the balances are what ran out, not the settings
     return MODEL_SETUP_INCOMPLETE
+
+
+def blocked_message(reason: Optional[str]) -> str:
+    return BALANCE_BLOCKED_MESSAGE if reason == BALANCE_EXHAUSTED else BLOCKED_MESSAGE
 
 
 async def org_economy_blocked_reason(org_id: Optional[str]) -> Optional[str]:
@@ -66,10 +98,11 @@ async def org_economy_blocked_reason(org_id: Optional[str]) -> Optional[str]:
 
 async def ensure_org_may_place_calls(org_id: Optional[str]) -> None:
     """Raises a neutral 409 before any call is placed or a campaign is started when the organization is blocked."""
-    if await org_economy_blocked_reason(org_id):
+    reason = await org_economy_blocked_reason(org_id)
+    if reason:
         from fastapi import HTTPException
 
-        raise HTTPException(status_code=409, detail=BLOCKED_MESSAGE)
+        raise HTTPException(status_code=409, detail=blocked_message(reason))
 
 
 def _python_supports_economy() -> bool:
@@ -130,7 +163,10 @@ def engine_of(client: Any) -> str:
     """The engine that actually runs for this client ("custom" for Economy, else "managed").
 
     Reads the marker the Economy client sets, so Standard calls never import the Economy package."""
-    return "custom" if getattr(client, "VOICE_ENGINE", "managed") == "custom" else "managed"
+    marker = getattr(client, "VOICE_ENGINE", "managed")
+    if marker == "cartesia_agent":
+        return "cartesia_voice_agent"  # costed from the voice agent's own per-minute rate
+    return "custom" if marker == "custom" else "managed"
 
 
 def filler_behavior(client: Any) -> str:
