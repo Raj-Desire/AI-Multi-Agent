@@ -5,7 +5,7 @@ import { Button } from "../ui/Button";
 import { Alert } from "../ui/Alert";
 import { Eye, EyeOff, User, Lock, ArrowRight } from "lucide-react";
 
-export const LoginForm: React.FC = () => {
+export const LoginForm: React.FC<{ onForgotPassword?: () => void }> = ({ onForgotPassword }) => {
   const { login } = useAuth();
   const { draftTheme } = useTheme();
   const [username, setUsername] = useState("");
@@ -189,6 +189,14 @@ export const LoginForm: React.FC = () => {
                     <span className="lf-line" />
                   </div>
                 </div>
+
+                {onForgotPassword && (
+                  <div className="lf-rise -mt-1 text-right" style={{ animationDelay: ".52s" }}>
+                    <button type="button" onClick={onForgotPassword} className="text-xs font-medium text-[var(--color-primary)] hover:underline cursor-pointer">
+                      Forgot password?
+                    </button>
+                  </div>
+                )}
 
                 <div className="lf-rise pt-1" style={{ animationDelay: ".56s" }}>
                   <Button

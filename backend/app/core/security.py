@@ -210,3 +210,39 @@ def decode_access_token(token: str) -> Optional[Dict[str, Any]]:
         return jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM], options={"require": ["exp"]})
     except Exception:
         return None
+
+
+# ---------------------------------------------------------------------------
+# Password-reset tokens (emailed link)
+# ---------------------------------------------------------------------------
+
+RESET_TOKEN_MINUTES = 30
+
+
+def _password_fingerprint(hashed_password: str) -> str:
+    return hashlib.sha256((hashed_password or "").encode()).hexdigest()[:16]
+
+
+def create_reset_token(user_id: str, email: str, hashed_password: str) -> str:
+    """Signed, 30-minute token. It embeds a fingerprint of the current password hash, so it stops working the moment the
+    password changes: a reset link can be used exactly once, and an older link dies when a newer password is set."""
+    payload = {
+        "purpose": "pwd-reset",
+        "sub": user_id,
+        "email": email,
+        "fp": _password_fingerprint(hashed_password),
+        "exp": datetime.now(timezone.utc) + timedelta(minutes=RESET_TOKEN_MINUTES),
+    }
+    return jwt.encode(payload, derive_key("password-reset-v1"), algorithm="HS256")
+
+
+def decode_reset_token(token: str) -> Optional[Dict[str, Any]]:
+    try:
+        payload = jwt.decode(token, derive_key("password-reset-v1"), algorithms=["HS256"], options={"require": ["exp"]})
+    except Exception:
+        return None
+    return payload if payload.get("purpose") == "pwd-reset" else None
+
+
+def reset_token_matches_password(payload: Dict[str, Any], hashed_password: str) -> bool:
+    return hmac.compare_digest(str(payload.get("fp", "")), _password_fingerprint(hashed_password))

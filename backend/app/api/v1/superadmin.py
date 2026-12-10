@@ -34,7 +34,7 @@ class CreateOrganizationPayload(BaseModel):
     org_name: str = Field(..., min_length=2, max_length=100)
     admin_username: str = Field(..., min_length=2, max_length=50)
     admin_email: EmailStr
-    admin_password: str = Field(..., min_length=6)
+    admin_password: str = Field(..., min_length=8, max_length=72)
     # Where this organization's customers are: "domestic" (carried by Plivo) or "international" (Twilio)
     market: Literal["domestic", "international"] = "international"
     # Voice engine for this organization. Keys are write-only; no length/format constraints here so a
@@ -52,7 +52,7 @@ class CreateOrganizationPayload(BaseModel):
 class CreateAdminPayload(BaseModel):
     username: str = Field(..., min_length=2, max_length=50)
     email: EmailStr
-    password: str = Field(..., min_length=6)
+    password: str = Field(..., min_length=8, max_length=72)
     organization_id: str
     org_name: str
 
@@ -69,7 +69,7 @@ class ToggleOrganizationStatusPayload(BaseModel):
     is_active: bool
 
 class SuperadminResetPasswordPayload(BaseModel):
-    new_password: str = Field(..., min_length=6)
+    new_password: str = Field(..., min_length=8, max_length=72)
 
     _check_password = field_validator("new_password")(lambda cls, v: validate_password(v))
 

@@ -1,8 +1,17 @@
-import React from "react";
+import React, { useState } from "react";
 import { ProductExperiencePanel } from "./auth/ProductExperiencePanel";
 import { LoginForm } from "./auth/LoginForm";
+import { ForgotPasswordForm, ResetPasswordForm } from "./auth/PasswordRecovery";
 
 export const LoginPage: React.FC = () => {
+  const [view, setView] = useState<"login" | "forgot">("login");
+  // The emailed link opens the app with ?reset_token=...
+  const [resetToken, setResetToken] = useState<string | null>(() => new URLSearchParams(window.location.search).get("reset_token"));
+  const finishReset = () => {
+    window.history.replaceState({}, "", "/"); // drop the token from the address bar
+    setResetToken(null);
+    setView("login");
+  };
   return (
     <div className="min-h-screen w-screen overflow-x-hidden flex bg-white">
       {/* Left: sign-in form */}
@@ -18,7 +27,13 @@ export const LoginPage: React.FC = () => {
             WebkitMaskImage: "radial-gradient(ellipse at center, black 30%, transparent 75%)",
           }}
         />
-        <LoginForm />
+        {resetToken ? (
+          <ResetPasswordForm token={resetToken} onDone={finishReset} />
+        ) : view === "forgot" ? (
+          <ForgotPasswordForm onBack={() => setView("login")} />
+        ) : (
+          <LoginForm onForgotPassword={() => setView("forgot")} />
+        )}
       </div>
 
       {/* Right: quiet product preview (desktop only) */}
