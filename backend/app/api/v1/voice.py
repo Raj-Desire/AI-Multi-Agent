@@ -10,6 +10,7 @@ import json
 import logging
 from typing import Optional, List, Dict, Any
 from pydantic import BaseModel
+from app.core.permissions import require_permission
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Depends, HTTPException, Request
 
 from app.core.dependencies import TenantContext, get_tenant_context
@@ -69,6 +70,10 @@ agent_repo = AgentRepository()
 agent_service = AgentService(agent_repo)
 call_repo = CallRepository()
 call_session_service = CallSessionService(call_repo)
+
+
+def _digits(number: Optional[str]) -> str:
+    return "".join(c for c in (number or "") if c.isdigit())
 
 
 class TestAICallRequest(BaseModel):
@@ -166,7 +171,14 @@ async def telemetry_websocket(websocket: WebSocket, call_session_id: str):
     """
     Real-time WebSocket stream for developer debugging and live conversation telemetry.
     """
-    await websocket.accept()
+    from app.voice.ws_auth import authenticate_socket, release_stream_slot, stream_slot, telemetry_topic_allowed
+    user = await authenticate_socket(websocket)
+    if not user:
+        return
+    if not await telemetry_topic_allowed(call_session_id, user) or not stream_slot(user["id"]):
+        await websocket.send_json({"type": "error", "message": "Not found", "fatal": True})
+        await websocket.close(code=1008)
+        return
     q = await telemetry_broadcaster.subscribe(call_session_id)
 
     # Watch the client side too: a handler that only waits on the queue never notices a disconnect or a
@@ -188,6 +200,7 @@ async def telemetry_websocket(websocket: WebSocket, call_session_id: str):
         logger.error(f"Telemetry stream error: {e}")
     finally:
         recv_task.cancel()
+        release_stream_slot(user["id"])
         await telemetry_broadcaster.unsubscribe(call_session_id, q)
 
 
@@ -1324,7 +1337,7 @@ async def get_active_sessions(ctx: TenantContext = Depends(get_tenant_context)):
     return ApiResponse.ok(sessions)
 
 
-@router.post("/test-call", response_model=ApiResponse[Dict[str, Any]])
+@router.post("/test-call", response_model=ApiResponse[Dict[str, Any]], dependencies=[Depends(require_permission("campaigns", "create"))])
 async def initiate_ai_test_call(
     payload: TestAICallRequest,
     request: Request,
@@ -1383,6 +1396,8 @@ async def initiate_ai_test_call(
     if not available_numbers:
         raise HTTPException(status_code=400, detail="No configured phone numbers found.")
 
+    if payload.from_number and _digits(payload.from_number) not in {_digits(n) for n in available_numbers}:
+        raise HTTPException(status_code=400, detail="The selected caller number does not belong to your organization.")
     selected_from = (payload.from_number or available_numbers[0]).strip()
     agent_id = payload.agent_id or "agt_receptionist_default"
 
@@ -1596,6 +1611,8 @@ async def hangup_call(
 
     if payload.call_session_id:
         session = active_sessions.get(payload.call_session_id)
+        if session and session.organization_id != ctx.organization_id and ctx.role != "superadmin":
+            raise HTTPException(status_code=404, detail="Call session not found.")
         if session and session.twilio_call_sid:
             target_call_sid = session.twilio_call_sid
 

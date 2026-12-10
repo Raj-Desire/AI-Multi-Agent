@@ -1,8 +1,8 @@
 from typing import Optional, List, Dict, Any
 from fastapi import APIRouter, Depends, Query, HTTPException, Request, status
 from app.services.activity_log_service import log_action
-from app.core.dependencies import TenantContext, get_tenant_context
-from app.core.permissions import require_scope
+from app.core.dependencies import TenantContext, get_tenant_context, get_current_user
+from app.core.permissions import require_scope, require_permission
 from app.schemas.common import ApiResponse
 from app.schemas.prospect import (
     CreateProspectRequest,
@@ -215,7 +215,7 @@ async def list_distinct_groups(
     return ApiResponse.ok(DistinctGroupsResponse(groups=groups))
 
 
-@router.post("/groups/delete", response_model=ApiResponse[DeleteGroupResponse])
+@router.post("/groups/delete", response_model=ApiResponse[DeleteGroupResponse], dependencies=[Depends(require_permission("campaigns", "update"))])
 async def delete_contact_group_post(
     payload: DeleteGroupRequest,
     group_name: str = Query(..., description="Name of the group to delete"),
@@ -333,7 +333,7 @@ async def bulk_update_group(
     return ApiResponse.ok({"updated_count": updated_count, "action": payload.action, "tags": payload.tags})
 
 
-@router.post("/bulk/delete", response_model=ApiResponse[Dict[str, Any]])
+@router.post("/bulk/delete", response_model=ApiResponse[Dict[str, Any]], dependencies=[Depends(require_permission("campaigns", "update"))])
 async def bulk_delete_prospects(
     payload: BulkDeleteRequest,
     ctx: TenantContext = Depends(get_tenant_context),
@@ -373,7 +373,7 @@ async def update_prospect(
     return ApiResponse.ok(ProspectResponse.model_validate(updated))
 
 
-@router.delete("/{prospect_id}", response_model=ApiResponse[Dict[str, bool]])
+@router.delete("/{prospect_id}", response_model=ApiResponse[Dict[str, bool]], dependencies=[Depends(require_permission("campaigns", "update"))])
 async def delete_prospect(
     prospect_id: str,
     ctx: TenantContext = Depends(get_tenant_context),
@@ -418,10 +418,13 @@ async def remove_prospect_tag(
 async def get_prospect_call_history(
     prospect_id: str,
     ctx: TenantContext = Depends(get_tenant_context),
+    current_user: Dict[str, Any] = Depends(get_current_user),
     service: ProspectService = Depends(get_prospect_service)
 ):
     """
     Returns historical calls, transcripts, and post-call analytics for this prospect.
     """
     calls = await service.get_prospect_calls(ctx, prospect_id)
+    from app.api.v1.calls import filter_visible_calls
+    calls = await filter_visible_calls(calls, ctx, current_user)
     return ApiResponse.ok(calls)

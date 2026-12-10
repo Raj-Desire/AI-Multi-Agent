@@ -156,6 +156,8 @@ def test_make_call_unaffected_for_standard_and_complete_economy(env, monkeypatch
 def api(env, monkeypatch):
     ctx = _ctx()
     app.dependency_overrides[get_tenant_context] = lambda: ctx
+    from app.core.dependencies import get_current_user as _gcu
+    app.dependency_overrides[_gcu] = lambda: {"id": "u_test", "email": "t@example.com", "role": "admin", "organization_id": "org_test"}
 
     async def routes_here(base_url):
         return True
@@ -215,6 +217,8 @@ def test_campaign_endpoints_refuse_start_resume_dial_now(env, monkeypatch):
     _patch_profile(monkeypatch, _profile("custom"))
     from app.core.dependencies import get_current_user
     app.dependency_overrides[get_tenant_context] = lambda: _ctx("org_bw_ep")
+    from app.core.dependencies import get_current_user as _gcu
+    app.dependency_overrides[_gcu] = lambda: {"id": "u_test", "email": "t@example.com", "role": "admin", "organization_id": "org_test"}
     app.dependency_overrides[get_current_user] = lambda: {"id": "u_bw", "role": "admin", "organization_id": "org_bw_ep"}
     try:
         c = TestClient(app)

@@ -4,10 +4,34 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, s
 from pydantic import BaseModel, Field
 
 from app.core.dependencies import get_tenant_context, TenantContext
+from app.core.permissions import require_permission
 from app.models.knowledge_document import DocumentMetadata, KnowledgeSearchResult
 from app.services.knowledge_service import knowledge_service
 
 router = APIRouter(prefix="/knowledge", tags=["Knowledge & Vector RAG"])
+
+
+MAX_UPLOAD_BYTES = 25 * 1024 * 1024
+
+
+async def _read_limited(file: UploadFile) -> bytes:
+    """Reads an upload in pieces and stops as soon as it exceeds the limit, instead of loading it all first."""
+    buf = bytearray()
+    try:
+        while True:
+            piece = await file.read(1024 * 1024)
+            if not piece:
+                break
+            buf.extend(piece)
+            if len(buf) > MAX_UPLOAD_BYTES:
+                raise HTTPException(status_code=413, detail="File size exceeds maximum permitted limit (25MB)")
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=400, detail="Failed to read file payload.")
+    if not buf:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty")
+    return bytes(buf)
 
 
 class KnowledgeSearchRequest(BaseModel):
@@ -25,7 +49,7 @@ class KnowledgeSearchResponse(BaseModel):
     total_results: int
 
 
-@router.post("/upload", response_model=DocumentMetadata, status_code=status.HTTP_201_CREATED)
+@router.post("/upload", response_model=DocumentMetadata, status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_permission("agents", "update"))])
 async def upload_document(
     file: UploadFile = File(...),
     title: Optional[str] = Form(None),
@@ -42,16 +66,7 @@ async def upload_document(
         raise HTTPException(status_code=400, detail="Uploaded file must have a valid filename")
 
     # Read binary content
-    try:
-        content = await file.read()
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=f"Failed to read file payload: {str(e)}")
-
-    if len(content) == 0:
-        raise HTTPException(status_code=400, detail="Uploaded file is empty")
-
-    if len(content) > 25 * 1024 * 1024:  # 25 MB max
-        raise HTTPException(status_code=413, detail="File size exceeds maximum permitted limit (25MB)")
+    content = await _read_limited(file)
 
     doc_title = title.strip() if title and title.strip() else file.filename
 
@@ -73,7 +88,7 @@ class RenameDocumentPayload(BaseModel):
     title: str
 
 
-@router.patch("/documents/{document_id}", response_model=DocumentMetadata, status_code=status.HTTP_200_OK)
+@router.patch("/documents/{document_id}", response_model=DocumentMetadata, status_code=status.HTTP_200_OK, dependencies=[Depends(require_permission("agents", "update"))])
 async def rename_document(
     document_id: str,
     payload: RenameDocumentPayload,
@@ -94,7 +109,7 @@ async def rename_document(
     return await knowledge_service.repo.save_document(doc)
 
 
-@router.put("/documents/{document_id}", response_model=DocumentMetadata, status_code=status.HTTP_200_OK)
+@router.put("/documents/{document_id}", response_model=DocumentMetadata, status_code=status.HTTP_200_OK, dependencies=[Depends(require_permission("agents", "update"))])
 async def update_document(
     document_id: str,
     file: UploadFile = File(...),
@@ -111,16 +126,7 @@ async def update_document(
         raise HTTPException(status_code=400, detail="Uploaded file must have a valid filename")
 
     # Read binary content
-    try:
-        content = await file.read()
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=f"Failed to read file payload: {str(e)}")
-
-    if len(content) == 0:
-        raise HTTPException(status_code=400, detail="Uploaded file is empty")
-
-    if len(content) > 25 * 1024 * 1024:
-        raise HTTPException(status_code=413, detail="File size exceeds maximum permitted limit (25MB)")
+    content = await _read_limited(file)
 
     doc_title = title.strip() if title and title.strip() else None
 
@@ -142,7 +148,7 @@ class RenameDocumentPayload(BaseModel):
     title: str
 
 
-@router.patch("/documents/{document_id}", response_model=DocumentMetadata, status_code=status.HTTP_200_OK)
+@router.patch("/documents/{document_id}", response_model=DocumentMetadata, status_code=status.HTTP_200_OK, dependencies=[Depends(require_permission("agents", "update"))])
 async def rename_document(
     document_id: str,
     payload: RenameDocumentPayload,
@@ -178,7 +184,7 @@ class RenameDocumentPayload(BaseModel):
     title: str
 
 
-@router.patch("/documents/{document_id}", response_model=DocumentMetadata, status_code=status.HTTP_200_OK)
+@router.patch("/documents/{document_id}", response_model=DocumentMetadata, status_code=status.HTTP_200_OK, dependencies=[Depends(require_permission("agents", "update"))])
 async def rename_document(
     document_id: str,
     payload: RenameDocumentPayload,
@@ -199,7 +205,7 @@ async def rename_document(
     return await knowledge_service.repo.save_document(doc)
 
 
-@router.delete("/documents/{document_id}", status_code=status.HTTP_200_OK)
+@router.delete("/documents/{document_id}", status_code=status.HTTP_200_OK, dependencies=[Depends(require_permission("agents", "update"))])
 async def delete_document(
     document_id: str,
     tenant: TenantContext = Depends(get_tenant_context)
@@ -216,7 +222,7 @@ async def delete_document(
     return {"status": "success", "message": f"Document {document_id} and its vector chunks were purged successfully"}
 
 
-@router.post("/reindex", status_code=status.HTTP_200_OK)
+@router.post("/reindex", status_code=status.HTTP_200_OK, dependencies=[Depends(require_permission("agents", "update"))])
 async def reindex_knowledge(
     tenant: TenantContext = Depends(get_tenant_context)
 ):

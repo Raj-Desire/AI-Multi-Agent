@@ -318,7 +318,13 @@ async def process_call_status(
 
         target_campaign_id = campaign_id or (existing_call.campaign_id if existing_call else None)
         target_prospect_id = prospect_id or (existing_call.prospect_id if existing_call else None)
-        target_org_id = org_id or (existing_call.organization_id if existing_call else "global")
+        # The organization comes from the stored call, never from a request parameter: a caller-supplied id must not
+        # redirect updates into another tenant. Parameters are only trusted when no stored call exists yet.
+        target_org_id = (existing_call.organization_id if existing_call else None) or org_id or "global"
+        if existing_call and org_id and org_id != existing_call.organization_id:
+            print("[Twilio Status Webhook] Ignored organization_id that does not match the stored call")
+            target_campaign_id = existing_call.campaign_id
+            target_prospect_id = existing_call.prospect_id
 
         # Distinguish Non-Terminal (initiated, ringing, in-progress) vs Terminal (completed, busy, no-answer, failed, canceled)
         INTERMEDIATE_STATUSES = {"queued", "initiated", "ringing", "in-progress", "answered"}

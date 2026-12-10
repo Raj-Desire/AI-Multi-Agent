@@ -99,7 +99,7 @@ class QuickDraftAgentResponse(BaseModel):
     clarification_message: Optional[str] = None
 
 
-@router.post("/generate-greetings", response_model=ApiResponse[GeneratedGreetingsResponse])
+@router.post("/generate-greetings", response_model=ApiResponse[GeneratedGreetingsResponse], dependencies=[Depends(require_permission("agents", "create"))])
 async def generate_greetings(
     payload: GeneratePromptRequest,
     ctx: TenantContext = Depends(get_tenant_context)
@@ -134,7 +134,7 @@ async def generate_greetings(
 
 
 
-@router.post("/generate-prompt", response_model=ApiResponse[GeneratedPromptResponse])
+@router.post("/generate-prompt", response_model=ApiResponse[GeneratedPromptResponse], dependencies=[Depends(require_permission("agents", "create"))])
 async def generate_prompt(
     payload: GeneratePromptRequest,
     ctx: TenantContext = Depends(get_tenant_context)
@@ -190,7 +190,7 @@ async def generate_prompt(
         raise HTTPException(status_code=500, detail=f"Failed to generate prompt: {str(e)}")
 
 
-@router.post("/refine-prompt", response_model=ApiResponse[RefinePromptResponse])
+@router.post("/refine-prompt", response_model=ApiResponse[RefinePromptResponse], dependencies=[Depends(require_permission("agents", "create"))])
 async def refine_prompt(
     payload: RefinePromptRequest,
     ctx: TenantContext = Depends(get_tenant_context)
@@ -222,7 +222,7 @@ async def refine_prompt(
         raise HTTPException(status_code=500, detail=f"Failed to refine prompt: {str(e)}")
 
 
-@router.post("/quick-draft", response_model=ApiResponse[QuickDraftAgentResponse])
+@router.post("/quick-draft", response_model=ApiResponse[QuickDraftAgentResponse], dependencies=[Depends(require_permission("agents", "create"))])
 async def quick_draft(
     payload: QuickDraftAgentRequest,
     ctx: TenantContext = Depends(get_tenant_context)
@@ -425,7 +425,7 @@ async def rollback_agent_version(
     return ApiResponse.ok(restored)
 
 
-@router.post("/regression-test", response_model=ApiResponse[RegressionTestRunResponse])
+@router.post("/regression-test", response_model=ApiResponse[RegressionTestRunResponse], dependencies=[Depends(require_permission("agents", "create"))])
 async def run_prompt_regression_test(
     payload: RegressionTestRunRequest,
     ctx: TenantContext = Depends(get_tenant_context),

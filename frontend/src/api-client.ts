@@ -31,6 +31,13 @@ export function getAuthHeaders(): Record<string, string> {
   return headers;
 }
 
+/** Live-event sockets authenticate with their first message (browsers cannot set WebSocket headers). */
+export function authenticateSocket(ws: WebSocket): void {
+  const send = () => ws.send(JSON.stringify({ type: "auth", token: localStorage.getItem("desire_token") || "" }));
+  if (ws.readyState === WebSocket.OPEN) send();
+  else ws.addEventListener("open", send, { once: true });
+}
+
 /**
  * Pass as the options of fetchApi for live / polled data (call status, active calls, stats, telemetry).
  * GET responses are otherwise cached client-side for 60s, which makes polling return stale data.

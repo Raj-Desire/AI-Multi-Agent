@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
-import { fetchApi, getAuthHeaders } from "../../api-client";
+import { fetchApi, getAuthHeaders, authenticateSocket } from "../../api-client";
 import { fetchWithCache, hasCached, clearSwrCache } from "../../utils/swrCache";
 import { invalidateApiCache } from "../../api-client";
 import { useAuth } from "../../context/AuthContext";
@@ -426,6 +426,7 @@ export function LeadIntelligenceView() {
 
     try {
       socket = new WebSocket(wsUrl);
+    authenticateSocket(socket);
       wsRef.current = socket;
 
       socket.onopen = () => {

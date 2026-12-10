@@ -106,6 +106,12 @@ class LoginRateLimiter:
         for limiter, key in self._tier_keys(ip, identifier):
             limiter.record_failure(key)
 
+    def clear(self) -> None:
+        """Forget every counter (tests, or an operator unblocking everyone)."""
+        for limiter in (self.pair_limiter, self.ip_limiter, self.account_limiter):
+            with limiter._lock:
+                limiter._failures.clear()
+
     def reset(self, ip: str, identifier: str) -> None:
         """Clear pair and account counters on successful sign-in; keep IP spray history intact."""
         norm_ip, norm_id = self._normalize(ip, identifier)

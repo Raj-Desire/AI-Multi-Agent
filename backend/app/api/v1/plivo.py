@@ -246,7 +246,7 @@ async def voice_machine_detection(request: Request):
     return Response(status_code=200)
 
 
-@router.api_route("/voice/transfer", methods=["GET", "POST"])
+@router.api_route("/voice/transfer", methods=["GET", "POST"], dependencies=[Depends(require_plivo_signature)])
 async def voice_transfer(request: Request):
     """XML that moves a live call to a human number. It only returns instructions to Plivo for the number given."""
     p = await _params(request)

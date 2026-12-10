@@ -10,8 +10,8 @@ Authentication for the two public entry points that Twilio talks to.
    a stream, name any organization and agent, and run AI sessions on that organization's credits.
 
 Rollout switches (environment):
-    PLIVO_WEBHOOK_VERIFY  = off | log | enforce   (default: log)  same meaning, for Plivo (X-Plivo-Signature-V3)
-    TWILIO_WEBHOOK_VERIFY = off | log | enforce   (default: log)  log = verify and warn, never reject
+    PLIVO_WEBHOOK_VERIFY  = off | log | enforce   (default: enforce)  same meaning, for Plivo (X-Plivo-Signature-V3)
+    TWILIO_WEBHOOK_VERIFY = off | log | enforce   (default: enforce)  log = verify and warn, never reject
     VOICE_STREAM_AUTH     = off | log | enforce   (default: enforce)
 
 Webhook verification defaults to log because the signature only matches when the server sees the exact public URL Twilio
@@ -39,11 +39,11 @@ def _mode(env_name: str, default: str) -> str:
 
 
 def twilio_webhook_mode() -> str:
-    return _mode("TWILIO_WEBHOOK_VERIFY", "log")
+    return _mode("TWILIO_WEBHOOK_VERIFY", "enforce")
 
 
 def plivo_webhook_mode() -> str:
-    return _mode("PLIVO_WEBHOOK_VERIFY", "log")
+    return _mode("PLIVO_WEBHOOK_VERIFY", "enforce")
 
 
 def stream_auth_mode() -> str:

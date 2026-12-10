@@ -24,7 +24,7 @@ import httpx
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from app.core.security import JWT_SECRET
+from app.core.security import derive_key
 from app.agents.configuration import AgentConfiguration
 from app.agents.orchestrator import AgentOrchestrator, RoutingDecision, HandoffContext, HandoffPlan
 from app.agents.prompt_builder import VoicePromptBuilder
@@ -71,6 +71,11 @@ class CallRoutingState:
 CALL_ROUTING_REGISTRY: Dict[str, CallRoutingState] = {}
 
 
+def _redact(token: str) -> str:
+    """Never write a usable call token to the logs."""
+    return (token or "")[:6] + "..." if token else ""
+
+
 def generate_call_token(call_id: str, tenant_id: str, ttl_seconds: int = 3600) -> str:
     """
     Generates a cryptographically signed HMAC token for a live call session.
@@ -80,7 +85,7 @@ def generate_call_token(call_id: str, tenant_id: str, ttl_seconds: int = 3600) -
     nonce = secrets.token_hex(8)
     exp = int(time.time() + ttl_seconds)
     payload = f"{nonce}:{exp}:{tenant_id}"
-    sig = hmac.new(JWT_SECRET.encode(), payload.encode(), hashlib.sha256).hexdigest()[:24]
+    sig = hmac.new(derive_key("think-proxy-v1"), payload.encode(), hashlib.sha256).hexdigest()[:24]
     return f"ct_{nonce}_{exp}_{sig}"
 
 
@@ -91,12 +96,12 @@ def verify_call_token(token: str) -> CallRoutingState:
     Raises HTTPException(401) on any verification failure.
     """
     if not token or not token.startswith("ct_"):
-        logger.warning(f"[ThinkProxy] Rejected invalid token format: '{token}'")
+        logger.warning(f"[ThinkProxy] Rejected invalid token format: '{_redact(token)}'")
         raise HTTPException(status_code=401, detail="Invalid call token")
 
     parts = token.split("_")
     if len(parts) != 4:
-        logger.warning(f"[ThinkProxy] Rejected malformed token: '{token}'")
+        logger.warning(f"[ThinkProxy] Rejected malformed token: '{_redact(token)}'")
         raise HTTPException(status_code=401, detail="Invalid call token format")
 
     _, nonce, exp_str, sig = parts
@@ -106,20 +111,20 @@ def verify_call_token(token: str) -> CallRoutingState:
         raise HTTPException(status_code=401, detail="Invalid token expiry")
 
     if time.time() > exp:
-        logger.warning(f"[ThinkProxy] Rejected expired token: '{token}'")
+        logger.warning(f"[ThinkProxy] Rejected expired token: '{_redact(token)}'")
         CALL_ROUTING_REGISTRY.pop(token, None)
         raise HTTPException(status_code=401, detail="Call token has expired")
 
     state = CALL_ROUTING_REGISTRY.get(token)
     if not state:
-        logger.warning(f"[ThinkProxy] Unknown call token or terminated session: '{token}'")
+        logger.warning(f"[ThinkProxy] Unknown call token or terminated session: '{_redact(token)}'")
         raise HTTPException(status_code=401, detail="Unknown or terminated call token")
 
     # Verify HMAC signature
     payload = f"{nonce}:{exp}:{state.tenant_id}"
-    expected_sig = hmac.new(JWT_SECRET.encode(), payload.encode(), hashlib.sha256).hexdigest()[:24]
+    expected_sig = hmac.new(derive_key("think-proxy-v1"), payload.encode(), hashlib.sha256).hexdigest()[:24]
     if not hmac.compare_digest(sig, expected_sig):
-        logger.warning(f"[ThinkProxy] HMAC signature mismatch on token: '{token}'")
+        logger.warning(f"[ThinkProxy] HMAC signature mismatch on token: '{_redact(token)}'")
         raise HTTPException(status_code=401, detail="Token signature verification failed")
 
     return state

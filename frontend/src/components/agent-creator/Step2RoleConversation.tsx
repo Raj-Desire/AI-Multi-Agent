@@ -1045,12 +1045,18 @@ export function Step2RoleConversation({
                   const content = resultBox.querySelector(".result-content");
                   if (content) {
                     const servicesList = (agentData.services || []).filter(s => s.enabled !== false).map(s => s.name).join(", ");
-                    content.innerHTML = `
-                      <p class="font-semibold text-[var(--color-heading)] mb-1">Grounding Sources Checked:</p>
-                      <p class="text-[var(--color-muted)] mb-2">• ${agentData.attached_document_ids?.length || 0} Synced Knowledge Docs<br/>• Configured Services: ${servicesList || "General Business Scope"}</p>
-                      <p class="font-semibold text-[var(--color-primary)] mb-0.5">Simulated AI Answer:</p>
-                      <p class="text-[var(--color-heading)]">"Based on our active company guidelines, we assist clients with ${servicesList || "our core services"}. For specific requirements or booking, I can connect you or schedule a consultation right away."</p>
-                    `;
+                    // Built with textContent: service names are user-entered and must never be parsed as HTML.
+                    content.textContent = "";
+                    const addLine = (cls: string, text: string) => {
+                      const p = document.createElement("p");
+                      p.className = cls;
+                      p.textContent = text;
+                      content.appendChild(p);
+                    };
+                    addLine("font-semibold text-[var(--color-heading)] mb-1", "Grounding Sources Checked:");
+                    addLine("text-[var(--color-muted)] mb-2", `• ${agentData.attached_document_ids?.length || 0} Synced Knowledge Docs • Configured Services: ${servicesList || "General Business Scope"}`);
+                    addLine("font-semibold text-[var(--color-primary)] mb-0.5", "Simulated AI Answer:");
+                    addLine("text-[var(--color-heading)]", `"Based on our active company guidelines, we assist clients with ${servicesList || "our core services"}. For specific requirements or booking, I can connect you or schedule a consultation right away."`);
                   }
                   toast.success("Knowledge grounding verified!");
                 }

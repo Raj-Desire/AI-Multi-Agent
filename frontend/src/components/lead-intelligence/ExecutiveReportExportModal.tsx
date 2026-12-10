@@ -312,6 +312,9 @@ export function ExecutiveReportExportModal({
 
   // 2. High-Density Executive PDF Document (Clean, professional, multi-page layout via dedicated print window)
   const handlePrintPDF = async () => {
+    // Everything interpolated into the report HTML below is escaped: the report is written into a same-origin window.
+    const esc = (v: unknown): string =>
+      String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string));
     setIsExporting(true);
     try {
       // 1. Fetch ALL matching leads across all pages
@@ -381,19 +384,19 @@ export function ExecutiveReportExportModal({
             <tr style="border-bottom: 1px solid #e2e8f0; page-break-inside: avoid;">
               <td style="padding: 7px 8px; font-size: 11px; color: #64748b; text-align: center;">${idx + 1}</td>
               <td style="padding: 7px 8px;">
-                <div style="font-weight: 600; font-size: 11.5px; color: #0f172a;">${lead.full_name || "Prospect"}</div>
-                <div style="font-size: 10px; color: #64748b; margin-top: 1px;">${lead.phone_number || ""}</div>
+                <div style="font-weight: 600; font-size: 11.5px; color: #0f172a;">${esc(lead.full_name || "Prospect")}</div>
+                <div style="font-size: 10px; color: #64748b; margin-top: 1px;">${esc(lead.phone_number || "")}</div>
               </td>
-              <td style="padding: 7px 8px; font-size: 11px; color: #334155;">${lead.campaign_name || "AI Dialer"}</td>
-              <td style="padding: 7px 8px; font-size: 11px; color: #334155;">${lead.agent_name || "AI Voice Agent"}</td>
+              <td style="padding: 7px 8px; font-size: 11px; color: #334155;">${esc(lead.campaign_name || "AI Dialer")}</td>
+              <td style="padding: 7px 8px; font-size: 11px; color: #334155;">${esc(lead.agent_name || "AI Voice Agent")}</td>
               <td style="padding: 7px 8px;">
                 <span style="display: inline-block; padding: 2px 7px; border-radius: 4px; font-size: 10px; font-weight: 600; background: ${outcomeBg}; color: ${outcomeColor}; text-transform: capitalize;">
-                  ${(lead.business_outcome || "Unknown").replace(/_/g, " ")}
+                  ${esc((lead.business_outcome || "Unknown").replace(/_/g, " "))}
                 </span>
               </td>
               <td style="padding: 7px 8px;">
                 <span style="display: inline-block; padding: 2px 7px; border-radius: 4px; font-size: 10px; font-weight: 600; background: ${tierBadgeBg}; color: ${tierBadgeColor}; border: 1px solid ${tierBadgeColor}25;">
-                  ${tier}
+                  ${esc(tier)}
                 </span>
               </td>
               <td style="padding: 7px 8px; text-align: center;">
@@ -403,7 +406,7 @@ export function ExecutiveReportExportModal({
               </td>
               <td style="padding: 7px 8px; font-size: 10.5px; color: #64748b; white-space: nowrap;">${callTime}</td>
               <td style="padding: 7px 8px; font-size: 10.5px; color: #334155; max-width: 220px;">
-                <div style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${lead.next_action || lead.summary || "—"}</div>
+                <div style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${esc(lead.next_action || lead.summary || "—")}</div>
               </td>
             </tr>
           `;
@@ -533,7 +536,7 @@ export function ExecutiveReportExportModal({
           <div class="header-bar">
             <div class="title-area">
               <h1>Lead Intelligence &amp; Performance Executive Report</h1>
-              <p>Period: <strong>${dateRangeLabel}</strong> &bull; Generated: ${new Date().toLocaleString()}</p>
+              <p>Period: <strong>${esc(dateRangeLabel)}</strong> &bull; Generated: ${new Date().toLocaleString()}</p>
             </div>
             <div class="meta-box">
               <div><strong>AI Voice Platform</strong></div>
@@ -564,7 +567,7 @@ export function ExecutiveReportExportModal({
           <div class="filter-banner">
             <strong>Applied Filters:</strong>
             ${filterBadges.length > 0
-              ? filterBadges.map((b) => `<span class="badge">${b}</span>`).join(" ")
+              ? filterBadges.map((b) => `<span class="badge">${esc(b)}</span>`).join(" ")
               : "<span class=\"badge\">All Leads (Unfiltered)</span>"}
           </div>
 
