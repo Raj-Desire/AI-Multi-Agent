@@ -126,6 +126,9 @@ class VoicePromptBuilder:
         # Human-like caller greeting resolution: if prospect name is known use it, else polite neutral fallback
         caller_name_resolved = prospect_name if prospect_name else ("there" if "Hi {{caller_name}}" in text or "Hello {{caller_name}}" in text else "")
         caller_name_clean = caller_name_resolved.strip()
+        if not prospect_name:
+            # An unknown contact in a Gujarati/Hindi greeting must not turn into "નમસ્તે there": drop the placeholder.
+            text = re.sub(r"(નમસ્તે|નમસ્કાર|હેલો|नमस्ते|नमस्कार|हेलो|हैलो)[ \t]*\{\{\s*(?:caller_name|prospect_name)\s*\}\}", r"\1", text)
 
         # Build normalized contact field map from _prospect_data (standard + custom fields)
         contact_field_map: Dict[str, str] = {}

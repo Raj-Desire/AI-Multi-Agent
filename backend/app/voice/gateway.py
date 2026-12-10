@@ -440,6 +440,7 @@ async def run_voice_stream(websocket: WebSocket, provider: TelephonyProvider):
             logger.info("[VoiceGateway] Waiting line audio is not ready; the reading will follow without it.")
             return
         waiting_line_played = True
+        deepgram_client.numerology_state["waiting_line_played"] = True  # the reading must not say it again
         deepgram_client.numerology_state["reading_started_at"] = time.monotonic()  # no silence prompt while they wait
         await handle_deepgram_audio(audio)
         asyncio.create_task(handle_transcript("assistant", text))
@@ -450,7 +451,7 @@ async def run_voice_stream(websocket: WebSocket, provider: TelephonyProvider):
         nonlocal session, turn_start_time, last_user_speech_time, is_user_speaking, is_agent_speaking, has_reprompted_silence, is_concluding_call, user_spoke, real_conversation
         nonlocal orchestrator, live_transcript_turns, handoff_controller, turn_counter, cached_rules_map, cached_inbound_forward_number
         nonlocal callback_tracker, callback_conclude_task
-        nonlocal caller_farewell_at, goodbye_started_audio_s
+        nonlocal caller_farewell_at, goodbye_started_audio_s, is_interrupted, last_agent_speech_done_time
         if not session:
             return
 
@@ -467,6 +468,25 @@ async def run_voice_stream(websocket: WebSocket, provider: TelephonyProvider):
             turn_start_time = now
             last_user_speech_time = time.time()
             is_user_speaking = False
+            # The caller answered ("Hello?") while the opening greeting is still playing: stop it now, a short
+            # utterance can end before the barge-in debounce fires and the greeting would otherwise play on to the end.
+            greeting_only = sum(1 for t in live_transcript_turns if t.get("role") == "assistant") <= 1
+            if greeting_only and not is_concluding_call and time.time() < last_agent_speech_done_time - 0.5:
+                is_interrupted = True
+                is_agent_speaking = False
+                last_agent_speech_done_time = time.time()
+                if stream_sid:
+                    try:
+                        await websocket.send_text(provider.build_clear_message(stream_sid))
+                    except Exception as e:  # noqa: BLE001
+                        logger.error(f"[VoiceGateway] Failed to send clear message: {e}")
+                while not outbound_audio_queue.empty():
+                    try:
+                        outbound_audio_queue.get_nowait()
+                        outbound_audio_queue.task_done()
+                    except Exception:  # noqa: BLE001
+                        break
+                logger.info("[VoiceGateway] Caller spoke during the greeting: greeting stopped.")
             user_spoke = True
             if len(content.split()) >= 2:  # a "real conversation" starts with actual words, not a noise blip or a lone hello
                 real_conversation = True
@@ -533,7 +553,7 @@ async def run_voice_stream(websocket: WebSocket, provider: TelephonyProvider):
                     ivr_res = SmartIVRDetector.analyze_transcript(content, enabled_rules=cached_rules_map)
                     if not ivr_res.is_ivr and len(recent_user_texts) > 1:
                         ivr_res = SmartIVRDetector.analyze_transcript(window_text, enabled_rules=cached_rules_map)
-                    if not ivr_res.is_ivr and not bare_no_answers_question(content) and not blocks_hangup(agent_config, content) and SmartIVRDetector.is_user_refusal(content):
+                    if not ivr_res.is_ivr and not bare_no_answers_question(content) and not blocks_hangup(agent_config, content, next((t.get('content', '') for t in reversed(live_transcript_turns) if t.get('role') == 'assistant'), '')) and SmartIVRDetector.is_user_refusal(content):
                         logger.info(f"[VoiceGateway] Caller declined to continue ({words_summary(content)}). Concluding and hanging up.")
                         is_concluding_call = True
                         asyncio.create_task(conclude_and_hangup(content, "USER_DECLINED"))
@@ -794,7 +814,7 @@ async def run_voice_stream(websocket: WebSocket, provider: TelephonyProvider):
         # A bare "no" to the agent's yes/no question is an answer; the agent's script carries on from it.
         bare_no = is_bare_no_to_question(latest_text, last_agent_line)
         should_end = bool(verdict) and (machine or (verdict.wants_to_end and not is_question and not friendly and not bare_no
-                                                        and not blocks_hangup(agent_config, latest_text)))
+                                                        and not blocks_hangup(agent_config, latest_text, last_agent_line)))
         if not is_concluding_call and not should_end:
             # The model's verdict wins: it knows Hindi that a Gujarati-tuned recognizer wrote in Gujarati script.
             verdict_lang = verdict.language if verdict and verdict.language else None
@@ -960,6 +980,8 @@ async def run_voice_stream(websocket: WebSocket, provider: TelephonyProvider):
                 await asyncio.sleep(0.5)
                 if not deepgram_client or not agent_config:
                     continue
+                if deepgram_client.is_ready and hasattr(deepgram_client, "send_silence_if_idle"):
+                    await deepgram_client.send_silence_if_idle()
                 if not deepgram_client.is_ready:
                     if engine_ready_seen and not is_concluding_call:
                         if engine_lost_since is None:

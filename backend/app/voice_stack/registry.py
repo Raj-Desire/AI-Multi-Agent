@@ -13,6 +13,19 @@ CARTESIA_TTS_URL = "https://api.cartesia.ai/tts/bytes"
 CARTESIA_API_VERSION = "2024-06-10"
 
 
+def sonic_speed_preset(speed: float):
+    """The managed Sonic voice ignores a plain number (1.0 and 1.5 sound identical); it takes a preset word."""
+    if speed >= 1.3:
+        return "fastest"
+    if speed >= 1.08:
+        return "fast"
+    if speed <= 0.7:
+        return "slowest"
+    if speed <= 0.92:
+        return "slow"
+    return speed  # normal speed: unchanged (the plain number), so every other agent is exactly as before
+
+
 def is_cartesia_voice(provider: Optional[str], voice_id: Optional[str]) -> bool:
     """True for an explicit cartesia/sonic provider or a UUID-looking voice id that is not an Aura/Flux id."""
     voice_id = voice_id or ""
@@ -96,7 +109,7 @@ def build_speak_provider(
             voice={"mode": "id", "id": voice_model},
             language=language,
             # Speed is documented for the managed variant only.
-            speed=None if byo else float(_attr("speed", 1.0) or 1.0),
+            speed=None if byo else sonic_speed_preset(float(_attr("speed", 1.0) or 1.0)),
         )
         endpoint = own_cartesia_endpoint(profile.tts_key) if byo else None
         return DeepgramSpeakConfig(provider=speak_provider, endpoint=endpoint)

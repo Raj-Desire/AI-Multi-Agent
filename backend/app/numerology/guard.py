@@ -18,10 +18,35 @@ def is_plain_answer(agent_config: Any, latest_text: str) -> bool:
     return 0 < len((latest_text or "").split()) <= SHORT_ANSWER_WORDS
 
 
-def blocks_hangup(agent_config: Any, latest_text: str) -> bool:
+_MEETING_WORDS = ("office", "ઓફિસ", "ऑफिस", "ऑफ़िस", "ઓનલાઇન", "ઓનલાઈન", "online", "ऑनलाइन", "રૂબરૂ", "મીટિંગ", "meeting",
+                  "મળવા", "આવી", "આવવ", "જોડાઈ", "જોડાવ", "possible", "શક્ય", "પોસિબલ", "દૂર", "ગામ", "બહાર", "સમય")
+
+
+def cannot_attend(agent_last: str, latest_text: str) -> bool:
+    """'Office is not possible', 'I live far': an answer to the online-or-office question, not a refusal of the call."""
+    text = (latest_text or "").lower()
+    asked = any(w in (agent_last or "").lower() for w in ("ઓનલાઇન", "ઓનલાઈન", "online", "ઓફિસ", "office", "રૂબરૂ", "મીટિંગ", "appointment"))
+    return asked and any(w in text for w in _MEETING_WORDS)
+
+
+_STOP_PHRASES = ("ફોન ન કરો", "કૉલ ન કરો", "કોલ ન કરો", "ફોન કરશો નહીં", "ફોન કરતા નહીં", "બંધ કરો", "ફોન મૂકો", "ફોન મુકો",
+                 "રસ નથી", "રસ નહીં", "ઇન્ટરેસ્ટ નથી", "ઇન્ટરેસ્ટેડ નથી", "not interested", "don't call", "do not call", "stop calling",
+                 "dont call", "no interest", "दिलचस्पी नहीं", "कॉल मत", "फोन मत", "रुचि नहीं")
+
+
+def _explicit_stop(text: str) -> bool:
+    low = (text or "").lower()
+    return any(p in low for p in _STOP_PHRASES)
+
+
+def blocks_hangup(agent_config: Any, latest_text: str, agent_last: str = "") -> bool:
     """A numerology caller turn that holds a date piece is an answer to the date question, never a goodbye."""
     if getattr(agent_config, "agent_entity_scope", None) not in AGENT_SCOPES:
         return False
+    if cannot_attend(agent_last, latest_text):
+        return True  # the agent convinces them to join online instead
+    if not _explicit_stop(latest_text):
+        return True  # "no, I earn enough" about a reading is an answer; only an explicit stop request ends the call
     from app.numerology.spoken_date import has_date_data
     return has_date_data(latest_text or "")
 

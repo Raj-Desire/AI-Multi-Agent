@@ -39,10 +39,6 @@ MAX_HISTORY_TURNS = 24
 # the caller's words, so it speaks first and asks them to say it again).
 RECOVERY_LINE = "માફ કરજો, લાઇનમાં થોડી તકલીફ હતી. શું તમે ફરીથી કહેશો?"
 
-WAITING_LINE_INSTRUCTION = (
-    "\n\nBEFORE you call calculate_graha_reading, always first say this one line out loud: '{line}' and then call it."
-)
-
 
 class CartesiaVoiceAgentClient:
     engine_mode: str = "cartesia_voice_agent"
@@ -113,9 +109,6 @@ class CartesiaVoiceAgentClient:
     def _instructions(settings: Any) -> str:
         agent = settings.agent
         text = agent.think.prompt
-        if any(f.get("name") == "calculate_graha_reading" for f in (agent.think.functions or [])):
-            from app.numerology.tools import WAITING_LINE
-            text += WAITING_LINE_INSTRUCTION.format(line=WAITING_LINE)
         names = sorted(f.get("name") for f in (agent.think.functions or []) if f.get("name"))
         if names:
             text += "\n\nFUNCTIONS: you may use ONLY these functions: " + ", ".join(names) + ". Never call any other function."

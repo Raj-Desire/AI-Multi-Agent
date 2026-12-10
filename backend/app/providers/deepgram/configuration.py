@@ -3,7 +3,7 @@ Deepgram Voice Agent API Configuration Schemas
 Follows Deepgram Voice Agent SettingsConfiguration specification (Agent V1 API).
 """
 
-from typing import Optional, Dict, Any, List
+from typing import Union, Optional, Dict, Any, List
 from pydantic import BaseModel, Field, PrivateAttr
 
 
@@ -67,7 +67,7 @@ class DeepgramSpeakProvider(BaseModel):
     model_id: Optional[str] = None
     voice: Optional[Dict[str, Any]] = None
     language: Optional[str] = None  # Cartesia only: language the voice is told it is speaking
-    speed: Optional[float] = 1.0
+    speed: Optional[Union[float, str]] = 1.0  # a number, or for Sonic: slowest/slow/normal/fast/fastest
 
 
 class DeepgramSpeakEndpoint(BaseModel):
