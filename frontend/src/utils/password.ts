@@ -23,7 +23,7 @@ export function passwordChecks(password: string): PasswordCheck[] {
     { id: "nospace", label: "No spaces", passed: !/\s/.test(value) },
     { id: "capital", label: "At least one capital letter (A-Z)", passed: /\p{Lu}/u.test(value) },
     { id: "special", label: "At least one special symbol (! @ # $ %)", passed: /[^\p{L}\p{N}\s]/u.test(value) },
-    { id: "max", label: "No longer than 72 bytes", passed: new TextEncoder().encode(value).length <= MAX_PASSWORD_BYTES },
+    { id: "max", label: "No longer than 72 character", passed: new TextEncoder().encode(value).length <= MAX_PASSWORD_BYTES },
     { id: "common", label: "Not an easily guessed password", passed: value.length === 0 || (!COMMON.has(compact) && new Set(compact).size > 2) },
   ];
 }
