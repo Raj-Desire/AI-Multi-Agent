@@ -1,7 +1,7 @@
 import asyncio
 import logging
 from fastapi import APIRouter, HTTPException, Depends, Request, status
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field
 from typing import Dict, Any, Optional
 from app.repositories.user_repository import UserRepository
 import time
@@ -9,7 +9,8 @@ from fastapi.security import HTTPAuthorizationCredentials
 from app.core.security import verify_password_constant_time, is_legacy_hash, create_access_token, decode_access_token, MAX_SESSION_DAYS, ACCESS_TOKEN_EXPIRE_DAYS
 from app.core.dependencies import get_current_user, security_scheme
 from app.core.permissions import resolve_user_permissions
-from app.core.rate_limit import login_limiter
+from app.core.rate_limit import login_limiter, FailureLimiter
+from app.core.password_policy import password_problem
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth", tags=["Authentication"])
@@ -149,3 +150,136 @@ async def get_me(current_user: Dict[str, Any] = Depends(get_current_user)):
         permissions=resolve_user_permissions(current_user),
     )
 
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Password change (signed in) and recovery (forgot password)
+# ---------------------------------------------------------------------------------------------------------------------
+
+_forgot_ip_limiter = FailureLimiter(max_failures=20, window_seconds=900.0)
+_forgot_email_limiter = FailureLimiter(max_failures=3, window_seconds=900.0)
+_reset_ip_limiter = FailureLimiter(max_failures=10, window_seconds=900.0)
+
+FORGOT_GENERIC_MESSAGE = "If an account exists for that email, a password reset link has been sent."
+
+
+def _client_ip(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
+def _check_new_password(new_password: str) -> None:
+    problem = password_problem(new_password)
+    if problem:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=problem)
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(..., min_length=1, max_length=200, repr=False)
+    new_password: str = Field(..., min_length=1, max_length=200, repr=False)
+
+
+@router.post("/change-password", response_model=RefreshResponse)
+async def change_password(req: ChangePasswordRequest, request: Request, current_user: Dict[str, Any] = Depends(get_current_user)):
+    """A signed-in user changes their own password. Every other session is signed out; this one gets a fresh token."""
+    ip = _client_ip(request)
+    identifier = current_user["email"]
+    wait = login_limiter.retry_after(ip, identifier)
+    if wait:
+        raise HTTPException(status_code=429, detail="Too many failed attempts. Please try again later.", headers={"Retry-After": str(wait)})
+
+    record = await UserRepository.get_auth_record(identifier)
+    ok = bool(record) and record["id"] == current_user["id"] and await asyncio.to_thread(
+        verify_password_constant_time, req.current_password, record.get("hashed_password"))
+    if not ok:
+        login_limiter.record_failure(ip, identifier)
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Your current password is incorrect.")
+    if req.new_password == req.current_password:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="The new password must be different from the current one.")
+    _check_new_password(req.new_password)
+
+    if not await UserRepository.update_password(current_user["id"], req.new_password):
+        raise HTTPException(status_code=500, detail="Could not update the password. Please try again.")
+    login_limiter.reset(ip, identifier)
+    fresh = await UserRepository.get_by_id(current_user["id"], email_hint=current_user["email"])
+    return RefreshResponse(access_token=_issue_token(fresh or current_user))
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+
+async def _send_reset_email(record: Dict[str, Any]) -> None:
+    import os
+    from app.core.security import create_reset_token
+    from app.services.graph_email_service import GraphEmailService
+    base = (os.getenv("FRONTEND_BASE_URL") or "").strip().rstrip("/")
+    if not base:
+        logger.error("FRONTEND_BASE_URL is not set; cannot build a password reset link.")
+        return
+    mailer = GraphEmailService()
+    if not mailer.is_configured():
+        logger.error("Email (Microsoft 365) is not configured; password reset email not sent.")
+        return
+    token = create_reset_token(record["id"], record["email"], record.get("hashed_password", ""))
+    link = f"{base}/?reset_token={token}"
+    import html as _html
+    name = _html.escape(record.get("username") or "there")
+    html = (
+        f"<p>Hello {name},</p>"
+        "<p>We received a request to reset the password for your account. This link works once and expires in 30 minutes:</p>"
+        f'<p><a href="{link}">Reset my password</a></p>'
+        "<p>If you did not ask for this, you can ignore this email; your password stays the same.</p>"
+        "<p>AI Voice Platform</p>"
+    )
+    result = await mailer.send_email([record["email"]], "Reset your password", html)
+    if not result.get("success"):
+        logger.error("Password reset email failed to send.")
+
+
+@router.post("/forgot-password")
+async def forgot_password(req: ForgotPasswordRequest, request: Request):
+    """Always answers the same way, whether or not the account exists, so it cannot be used to discover accounts."""
+    ip = _client_ip(request)
+    email = req.email.strip().lower()
+    if _forgot_ip_limiter.retry_after(ip) or _forgot_email_limiter.retry_after(email):
+        return {"message": FORGOT_GENERIC_MESSAGE}
+    _forgot_ip_limiter.record_failure(ip)
+    _forgot_email_limiter.record_failure(email)
+
+    record = await UserRepository.get_auth_record(email)
+    if record and record.get("is_active", True) and "@" in email:
+        # Sent in the background so response time does not reveal whether the account exists.
+        asyncio.create_task(_send_reset_email(record))
+    return {"message": FORGOT_GENERIC_MESSAGE}
+
+
+class ResetPasswordWithTokenRequest(BaseModel):
+    token: str = Field(..., min_length=10, max_length=2000, repr=False)
+    new_password: str = Field(..., min_length=1, max_length=200, repr=False)
+
+
+@router.post("/reset-password")
+async def reset_password_with_token(req: ResetPasswordWithTokenRequest, request: Request):
+    """Sets a new password from the emailed link. The link is single-use and expires in 30 minutes."""
+    from app.core.security import decode_reset_token, reset_token_matches_password
+    ip = _client_ip(request)
+    wait = _reset_ip_limiter.retry_after(ip)
+    if wait:
+        raise HTTPException(status_code=429, detail="Too many attempts. Please try again later.", headers={"Retry-After": str(wait)})
+
+    invalid = HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="This reset link is invalid or has expired. Please request a new one.")
+    payload = decode_reset_token(req.token)
+    if not payload:
+        _reset_ip_limiter.record_failure(ip)
+        raise invalid
+    record = await UserRepository.get_auth_record(payload.get("email", ""))
+    if (not record or record["id"] != payload.get("sub") or not record.get("is_active", True)
+            or not reset_token_matches_password(payload, record.get("hashed_password", ""))):
+        _reset_ip_limiter.record_failure(ip)
+        raise invalid
+    _check_new_password(req.new_password)
+
+    if not await UserRepository.update_password(record["id"], req.new_password):
+        raise HTTPException(status_code=500, detail="Could not update the password. Please try again.")
+    login_limiter.reset(ip, record["email"])
+    return {"message": "Your password has been updated. You can now sign in."}

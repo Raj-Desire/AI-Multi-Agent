@@ -11,12 +11,12 @@ router = APIRouter(prefix="/admin", tags=["Admin Management"])
 class CreateUserRequest(BaseModel):
     username: str = Field(..., min_length=2, max_length=50)
     email: EmailStr
-    password: str = Field(..., min_length=6)
+    password: str = Field(..., min_length=8, max_length=72)
     role: str = Field("user", description="Must be 'user'")
     organization_id: Optional[str] = None
     org_name: Optional[str] = None
 
-    @field_validator("username", "password")
+    @field_validator("username")
     @classmethod
     def reject_spaces(cls, v: str) -> str:
         if any(ch.isspace() for ch in v):
@@ -29,7 +29,7 @@ class ToggleUserStatusRequest(BaseModel):
     is_active: bool
 
 class ResetPasswordRequest(BaseModel):
-    new_password: str = Field(..., min_length=6, description="New password for the user account")
+    new_password: str = Field(..., min_length=8, max_length=72, description="New password for the user account")
 
     _check_password = field_validator("new_password")(lambda cls, v: validate_password(v))
 

@@ -41,8 +41,11 @@ import { SuperAdminCreditsTab } from "./SuperAdminCreditsTab";
 import { SuperAdminActivityLogTab } from "./SuperAdminActivityLogTab";
 import { VoiceCredentialsTab } from "./VoiceCredentialsTab";
 import { OrgVoiceEngineFields, OrgVoiceEngineValue, DEFAULT_ORG_VOICE } from "./OrgVoiceEngineFields";
+import { useAuth } from "../context/AuthContext";
+import { ChangePasswordModal } from "./ChangePasswordModal";
 
 export const SuperAdminPanel: React.FC = () => {
+  const { user: currentUser } = useAuth();
   const [overview, setOverview] = useState<PlatformOverviewMetrics | null>(null);
   const [organizations, setOrganizations] = useState<OrganizationSummary[]>([]);
   const [users, setUsers] = useState<UserSummary[]>([]);
@@ -83,7 +86,9 @@ export const SuperAdminPanel: React.FC = () => {
   // Reset password modal
   const [selectedUser, setSelectedUser] = useState<UserSummary | null>(null);
   const [newPassword, setNewPassword] = useState("");
+  const [confirmNewPassword, setConfirmNewPassword] = useState("");
   const [isResetting, setIsResetting] = useState(false);
+  const [changePasswordOpen, setChangePasswordOpen] = useState(false);
 
   const loadData = async () => {
     try {
@@ -193,9 +198,25 @@ export const SuperAdminPanel: React.FC = () => {
     }
   };
 
+  const openPasswordModal = (u: UserSummary) => {
+    if (currentUser?.id === u.id) {
+      setChangePasswordOpen(true);
+      return;
+    }
+    setNewPassword("");
+    setConfirmNewPassword("");
+    setSelectedUser(u);
+  };
+
+  const closeResetPasswordModal = () => {
+    setSelectedUser(null);
+    setNewPassword("");
+    setConfirmNewPassword("");
+  };
+
   const handleResetPasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedUser || !newPassword) return;
+    if (!selectedUser || !newPassword || newPassword !== confirmNewPassword) return;
 
     setError(null);
     setSuccessMsg(null);
@@ -208,8 +229,7 @@ export const SuperAdminPanel: React.FC = () => {
       });
 
       setSuccessMsg(`Password for '${selectedUser.email}' updated.`);
-      setSelectedUser(null);
-      setNewPassword("");
+      closeResetPasswordModal();
     } catch (err: any) {
       setError(err.message || "Failed to update password.");
     } finally {
@@ -396,9 +416,9 @@ export const SuperAdminPanel: React.FC = () => {
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => setSelectedUser(u)}
+            onClick={() => openPasswordModal(u)}
             className="h-7 px-2 text-xs"
-            title="Reset Password"
+            title={currentUser?.id === u.id ? "Change Password" : "Reset Password"}
           >
             <Key className="w-3.5 h-3.5" />
           </Button>
@@ -842,42 +862,59 @@ export const SuperAdminPanel: React.FC = () => {
       {/* SuperAdmin Password Reset Modal */}
       <Modal
         isOpen={!!selectedUser}
-        onClose={() => setSelectedUser(null)}
-        title="SuperAdmin Password Override"
-        description={`Set a new password for account: ${selectedUser?.email}.`}
-      >
-        <form onSubmit={handleResetPasswordSubmit} className="space-y-4">
-          <Input
-            label="New Password"
-            type="password"
-            required
-            value={newPassword}
-            onChange={(e) => setNewPassword(e.target.value)}
-            placeholder="••••••••••••"
-            leftIcon={<Lock className="w-4 h-4" />}
-          />
-          <PasswordRules password={newPassword} />
-          <div className="pt-2 flex justify-end gap-2">
+        onClose={closeResetPasswordModal}
+        title="Reset Password"
+        description={`Set a new login password for ${selectedUser?.email || "account"}.`}
+        maxWidth="sm"
+        footer={
+          <>
             <Button
               type="button"
               variant="outline"
-              size="md"
-              onClick={() => setSelectedUser(null)}
+              size="sm"
+              onClick={closeResetPasswordModal}
             >
               Cancel
             </Button>
             <Button
-              type="submit"
+              type="button"
               variant="primary"
-              size="md"
+              size="sm"
               isLoading={isResetting}
-              disabled={!isPasswordValid(newPassword)}
+              onClick={handleResetPasswordSubmit as any}
+              disabled={!isPasswordValid(newPassword) || newPassword !== confirmNewPassword}
             >
-              Update Password
+              Update password
             </Button>
-          </div>
+          </>
+        }
+      >
+        <form onSubmit={handleResetPasswordSubmit} className="space-y-4">
+          <Input
+            label="New password"
+            type="password"
+            required
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+            autoComplete="new-password"
+          />
+          <PasswordRules password={newPassword} />
+          <Input
+            label="Confirm new password"
+            type="password"
+            required
+            value={confirmNewPassword}
+            onChange={(e) => setConfirmNewPassword(e.target.value)}
+            autoComplete="new-password"
+            error={confirmNewPassword && confirmNewPassword !== newPassword ? "Passwords do not match." : null}
+          />
         </form>
       </Modal>
+
+      <ChangePasswordModal
+        isOpen={changePasswordOpen}
+        onClose={() => setChangePasswordOpen(false)}
+      />
 
       {/* Delete User Account Confirmation Modal */}
       <Modal

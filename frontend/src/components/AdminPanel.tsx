@@ -29,6 +29,7 @@ import { PageHeader } from "./ui/PageHeader";
 import { StatusIndicator } from "./ui/StatusIndicator";
 import { DataTable, Column } from "./ui/DataTable";
 import { AdminPermissionModal } from "./AdminPermissionModal";
+import { ChangePasswordModal } from "./ChangePasswordModal";
 
 export const AdminPanel: React.FC = () => {
   const { user: currentUser, isSuperAdmin } = useAuth();
@@ -62,7 +63,9 @@ export const AdminPanel: React.FC = () => {
   const [selectedUser, setSelectedUser] = useState<UserSummary | null>(null);
   const [permissionUser, setPermissionUser] = useState<UserSummary | null>(null);
   const [newPassword, setNewPassword] = useState("");
+  const [confirmNewPassword, setConfirmNewPassword] = useState("");
   const [isResetting, setIsResetting] = useState(false);
+  const [changePasswordOpen, setChangePasswordOpen] = useState(false);
 
   // Delete user confirmation modal state
   const [userToDelete, setUserToDelete] = useState<UserSummary | null>(null);
@@ -245,9 +248,25 @@ export const AdminPanel: React.FC = () => {
     setInviteSpaceErrors({});
   };
 
+  const openPasswordModal = (u: UserSummary) => {
+    if (currentUser?.id === u.id) {
+      setChangePasswordOpen(true);
+      return;
+    }
+    setNewPassword("");
+    setConfirmNewPassword("");
+    setSelectedUser(u);
+  };
+
+  const closeResetPasswordModal = () => {
+    setSelectedUser(null);
+    setNewPassword("");
+    setConfirmNewPassword("");
+  };
+
   const handleResetPasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedUser) return;
+    if (!selectedUser || newPassword !== confirmNewPassword) return;
 
     setIsResetting(true);
     setError(null);
@@ -260,8 +279,7 @@ export const AdminPanel: React.FC = () => {
       });
 
       setSuccessMsg(`Password for '${selectedUser.username}' updated successfully.`);
-      setSelectedUser(null);
-      setNewPassword("");
+      closeResetPasswordModal();
     } catch (err: any) {
       setError(err.message || "Failed to update password.");
     } finally {
@@ -369,15 +387,28 @@ export const AdminPanel: React.FC = () => {
                 <ShieldCheck className="w-3.5 h-3.5" />
               </Button>
             )}
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setSelectedUser(u)}
-              className="h-7 px-2 text-xs"
-              title="Reset Password"
-            >
-              <Key className="w-3.5 h-3.5" />
-            </Button>
+            {!isSelf && isProtectedAdmin && !isSuperAdmin ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled
+                className="h-7 px-2 text-xs opacity-40"
+                title="Admin passwords cannot be reset here"
+                aria-label="Reset password unavailable"
+              >
+                <Key className="w-3.5 h-3.5" />
+              </Button>
+            ) : (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => openPasswordModal(u)}
+                className="h-7 px-2 text-xs"
+                title={isSelf ? "Change Password" : "Reset Password"}
+              >
+                <Key className="w-3.5 h-3.5" />
+              </Button>
+            )}
 
             {!isSelf && !isProtectedAdmin && (
               <Button
@@ -653,9 +684,9 @@ export const AdminPanel: React.FC = () => {
                         <Button
                           variant="ghost"
                           size="sm"
-                          onClick={() => setSelectedUser(u)}
+                          onClick={() => openPasswordModal(u)}
                           className="h-7 px-1.5 text-xs"
-                          title="Reset Password"
+                          title={isSelf ? "Change Password" : "Reset Password"}
                         >
                           <Key className="w-3.5 h-3.5" />
                         </Button>
@@ -888,45 +919,62 @@ export const AdminPanel: React.FC = () => {
         </form>
       </Modal>
 
-      {/* Password Reset Modal */}
+      {/* Password Reset Modal (for resetting another team member's password) */}
       <Modal
         isOpen={!!selectedUser}
-        onClose={() => setSelectedUser(null)}
+        onClose={closeResetPasswordModal}
         title="Reset Password"
         description={`Set a new login password for ${selectedUser?.username || "member"}.`}
-      >
-        <form onSubmit={handleResetPasswordSubmit} className="space-y-4">
-          <Input
-            label="New Password"
-            type="password"
-            required
-            value={newPassword}
-            onChange={(e) => setNewPassword(e.target.value)}
-            placeholder="••••••••••••"
-            leftIcon={<Lock className="w-4 h-4" />}
-          />
-          <PasswordRules password={newPassword} />
-          <div className="pt-2 flex justify-end gap-2">
+        maxWidth="sm"
+        footer={
+          <>
             <Button
               type="button"
               variant="outline"
-              size="md"
-              onClick={() => setSelectedUser(null)}
+              size="sm"
+              onClick={closeResetPasswordModal}
             >
               Cancel
             </Button>
             <Button
-              type="submit"
+              type="button"
               variant="primary"
-              size="md"
+              size="sm"
               isLoading={isResetting}
-              disabled={!isPasswordValid(newPassword)}
+              onClick={handleResetPasswordSubmit as any}
+              disabled={!isPasswordValid(newPassword) || newPassword !== confirmNewPassword}
             >
-              Update Password
+              Update password
             </Button>
-          </div>
+          </>
+        }
+      >
+        <form onSubmit={handleResetPasswordSubmit} className="space-y-4">
+          <Input
+            label="New password"
+            type="password"
+            required
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+            autoComplete="new-password"
+          />
+          <PasswordRules password={newPassword} />
+          <Input
+            label="Confirm new password"
+            type="password"
+            required
+            value={confirmNewPassword}
+            onChange={(e) => setConfirmNewPassword(e.target.value)}
+            autoComplete="new-password"
+            error={confirmNewPassword && confirmNewPassword !== newPassword ? "Passwords do not match." : null}
+          />
         </form>
       </Modal>
+
+      <ChangePasswordModal
+        isOpen={changePasswordOpen}
+        onClose={() => setChangePasswordOpen(false)}
+      />
 
       {/* Deactivate / Activate User Modal */}
       <Modal

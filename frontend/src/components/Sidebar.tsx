@@ -11,6 +11,7 @@ import {
   Users,
   ShieldAlert,
   LogOut,
+  KeyRound,
   ChevronLeft,
   ChevronRight,
   AlertTriangle,
@@ -23,6 +24,7 @@ import {
   Coins
 } from "lucide-react";
 import { Modal } from "./ui/Modal";
+import { ChangePasswordModal } from "./ChangePasswordModal";
 import { Button } from "./ui/Button";
 
 import { hasPermission, getScope } from "../utils/permissions";
@@ -146,6 +148,7 @@ export function Sidebar({
   const { user, isAdmin, isSuperAdmin, logout } = useAuth();
   const { draftTheme } = useTheme();
   const [showLogoutModal, setShowLogoutModal] = useState(false);
+  const [showChangePassword, setShowChangePassword] = useState(false);
 
   const navGroups: NavGroup[] = [
     {
@@ -425,16 +428,29 @@ export function Sidebar({
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={() => setShowLogoutModal(true)}
-            title="Sign out"
-            className="p-1 text-[var(--color-muted)] hover:text-[var(--color-danger)] hover:bg-[var(--color-danger)]/10 rounded transition-colors cursor-pointer"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowChangePassword(true)}
+              title="Change password"
+              className="p-1 text-[var(--color-muted)] hover:text-[var(--color-primary)] hover:bg-[var(--color-primary)]/10 rounded transition-colors cursor-pointer"
+            >
+              <KeyRound className="w-3.5 h-3.5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowLogoutModal(true)}
+              title="Sign out"
+              className="p-1 text-[var(--color-muted)] hover:text-[var(--color-danger)] hover:bg-[var(--color-danger)]/10 rounded transition-colors cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       </div>
+
+      <ChangePasswordModal isOpen={showChangePassword} onClose={() => setShowChangePassword(false)} />
 
       {/* Logout Confirmation Modal */}
       <Modal
@@ -483,7 +499,7 @@ export function Sidebar({
             </div>
           </div>
           <p className="text-[var(--color-muted)] leading-relaxed">
-            You will be signed out of this workspace. Any unsaved live calls or unsaved changes in progress will end.
+            You will be signed out of this workspace.
           </p>
         </div>
       </Modal>
