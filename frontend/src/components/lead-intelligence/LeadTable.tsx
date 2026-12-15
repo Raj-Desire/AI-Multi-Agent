@@ -361,13 +361,10 @@ export function LeadTable({
                   {/* Called by: the user of the organization who placed the call */}
                   <td className="py-3 px-3">
                     <span
-                      className="inline-flex items-center gap-1.5 text-xs text-[var(--color-heading)] font-medium"
+                      className="text-xs text-[var(--color-heading)] font-medium truncate max-w-[150px] block"
                       title={lead.called_by_name ? `Called by ${lead.called_by_name}` : undefined}
                     >
-                      <span className="w-5 h-5 rounded-full bg-[var(--color-primary)]/10 text-[var(--color-primary)] flex items-center justify-center shrink-0 text-[10px] font-bold uppercase">
-                        {(lead.called_by_name || "?").charAt(0)}
-                      </span>
-                      <span className="truncate max-w-[130px]">{lead.called_by_name || "Unknown user"}</span>
+                      {lead.called_by_name || "Unknown user"}
                     </span>
                   </td>
 

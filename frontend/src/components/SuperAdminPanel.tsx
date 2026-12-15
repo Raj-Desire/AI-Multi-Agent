@@ -20,7 +20,9 @@ import {
   PhoneCall,
   Coins,
   ScrollText,
-  Bot
+  Bot,
+  Search,
+  Wallet
 } from "lucide-react";
 import { SuperAdminAssignAgentTab } from "./SuperAdminAssignAgentTab";
 import { Button } from "./ui/Button";
@@ -33,7 +35,6 @@ import { isPasswordValid } from "../utils/password";
 import { PageHeader } from "./ui/PageHeader";
 import { StatusIndicator } from "./ui/StatusIndicator";
 import { DataTable, Column } from "./ui/DataTable";
-import { Tabs } from "./ui/Tabs";
 import { SuperAdminVoiceRulesTab } from "./SuperAdminVoiceRulesTab";
 import { SuperAdminUsageCostTab } from "./SuperAdminUsageCostTab";
 import { SuperAdminTwilioUsageTab } from "./SuperAdminTwilioUsageTab";
@@ -41,6 +42,7 @@ import { SuperAdminCreditsTab } from "./SuperAdminCreditsTab";
 import { SuperAdminActivityLogTab } from "./SuperAdminActivityLogTab";
 import { VoiceCredentialsTab } from "./VoiceCredentialsTab";
 import { OrgVoiceEngineFields, OrgVoiceEngineValue, DEFAULT_ORG_VOICE } from "./OrgVoiceEngineFields";
+import { indicApiFields } from "./IndicStackFields";
 import { useAuth } from "../context/AuthContext";
 import { ChangePasswordModal } from "./ChangePasswordModal";
 
@@ -53,6 +55,7 @@ export const SuperAdminPanel: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<string>("organizations");
+  const [navSearch, setNavSearch] = useState("");
 
   // Filters
   const [selectedOrgFilter, setSelectedOrgFilter] = useState<string>("all");
@@ -108,6 +111,18 @@ export const SuperAdminPanel: React.FC = () => {
       fetchApi<PlatformCreditsResponse>("/superadmin/platform-credits?days=30")
         .then((res) => setPlatformCredits(res))
         .catch(() => setPlatformCredits(null));
+      fetchApi<{ configured?: boolean; balance?: { current_balance?: number | null; currency?: string }; current_balance?: number | null; currency?: string }>("/superadmin/twilio-account-usage")
+        .then((res) => {
+          setTwilioBalance({
+            configured: res?.configured,
+            current_balance: res?.balance?.current_balance ?? res?.current_balance ?? null,
+            currency: res?.balance?.currency ?? res?.currency ?? "USD",
+          });
+        })
+        .catch(() => setTwilioBalance(null));
+      fetchApi<{ configured?: boolean; balance?: number | null; currency?: string; message?: string }>("/superadmin/plivo-account-balance")
+        .then((res) => setPlivoBalance(res))
+        .catch(() => setPlivoBalance(null));
     } catch (err: any) {
       setError(err.message || "Failed to load superadmin telemetry.");
     } finally {
@@ -144,6 +159,7 @@ export const SuperAdminPanel: React.FC = () => {
           orgVoice.ttsKey
             ? { tts_key: orgVoice.ttsKey }
             : {}),
+          ...(orgVoice.voiceEngine === "custom" ? indicApiFields(orgVoice.indic) : {}),
         }),
       });
 
@@ -158,7 +174,7 @@ export const SuperAdminPanel: React.FC = () => {
       await loadData();
     } catch (err: any) {
       // Never leave typed keys behind after a failed attempt; keep the non-secret choices
-      setOrgVoice((v) => ({ ...v, engineKey: "", ttsKey: "" }));
+      setOrgVoice((v) => ({ ...v, engineKey: "", ttsKey: "", indic: { ...v.indic, key: "" } }));
       setError(err.message || "Failed to provision organization.");
     } finally {
       setIsCreatingOrg(false);
@@ -468,120 +484,29 @@ export const SuperAdminPanel: React.FC = () => {
         }
       />
 
-      {/* Overview Stat Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="p-3.5 rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xs">
-          <span className="text-xs text-[var(--color-muted)] font-medium">Organizations</span>
-          <div className="text-xl font-semibold text-[var(--color-heading)] mt-1 font-mono">{overview?.total_organizations || organizations.length}</div>
-        </div>
-        <div className="p-3.5 rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xs">
-          <span className="text-xs text-[var(--color-muted)] font-medium">Total Accounts</span>
-          <div className="text-xl font-semibold text-[var(--color-heading)] mt-1 font-mono">{overview?.total_users || users.length}</div>
-        </div>
-        <div className="p-3.5 rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xs">
-          <span className="text-xs text-[var(--color-muted)] font-medium">Tenant Admins</span>
-          <div className="text-xl font-semibold text-[var(--color-heading)] mt-1 font-mono">{overview?.total_admins || 0}</div>
-        </div>
-        <div className="p-3.5 rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xs">
-          <span className="text-xs text-[var(--color-muted)] font-medium">Total Accounts</span>
-          <div className="text-xl font-semibold text-[var(--color-heading)] mt-1 font-mono">{overview?.total_accounts || users.length}</div>
+      {/* Compact Summary Strip */}
+      <div className="rounded-[var(--radius-main,0.5rem)] border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 divide-y sm:divide-y-0 sm:divide-x divide-[var(--color-border)]/60">
+          <div className="sm:pr-4">
+            <span className="text-[11px] uppercase tracking-wider text-[var(--color-muted)] font-medium">Organizations</span>
+            <div className="text-lg font-semibold text-[var(--color-heading)] mt-0.5 font-mono">
+              {overview?.total_organizations || organizations.length}
+            </div>
+          </div>
+          <div className="sm:px-4 pt-2 sm:pt-0">
+            <span className="text-[11px] uppercase tracking-wider text-[var(--color-muted)] font-medium">Total Accounts</span>
+            <div className="text-lg font-semibold text-[var(--color-heading)] mt-0.5 font-mono">
+              {overview?.total_accounts || overview?.total_users || users.length}
+            </div>
+          </div>
+          <div className="sm:pl-4 pt-2 sm:pt-0">
+            <span className="text-[11px] uppercase tracking-wider text-[var(--color-muted)] font-medium">Tenant Admins</span>
+            <div className="text-lg font-semibold text-[var(--color-heading)] mt-0.5 font-mono">
+              {overview?.total_admins || 0}
+            </div>
+          </div>
         </div>
       </div>
-
-      {/* Platform Provider Credits & Today's Expense (Dashboard View) */}
-      {platformCredits && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <div className="p-3.5 rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xs">
-            <span className="text-xs text-[var(--color-muted)] font-medium">Voice Engine Dollars Remaining</span>
-            <div className="text-xl font-semibold text-amber-600 dark:text-amber-400 mt-1 font-mono">
-              {platformCredits.voice_engine?.balance !== null && platformCredits.voice_engine?.balance !== undefined
-                ? `$${platformCredits.voice_engine.balance.toFixed(2)}`
-                : platformCredits.voice_engine?.connected
-                ? "Active"
-                : "Not Configured"}
-            </div>
-            <div className="text-[11px] text-[var(--color-muted)] mt-0.5 truncate" title={platformCredits.voice_engine?.message || platformCredits.voice_engine?.project_name || ""}>
-              {platformCredits.voice_engine?.requires_billing_scope
-                ? "Needs 'billing:read' scope on key"
-                : platformCredits.voice_engine?.project_name || "Real-Time Spoken AI"}
-            </div>
-          </div>
-
-          <div className="p-3.5 rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xs">
-            <span className="text-xs text-[var(--color-muted)] font-medium">Sonic Model Credits Remaining</span>
-            <div className="text-xl font-semibold text-indigo-600 dark:text-indigo-400 mt-1 font-mono">
-              {platformCredits.sonic_credits?.remaining_credits !== null && platformCredits.sonic_credits?.remaining_credits !== undefined
-                ? platformCredits.sonic_credits.remaining_credits.toLocaleString()
-                : platformCredits.sonic_credits?.connected
-                ? "Active"
-                : "Not Configured"}
-            </div>
-            <div className="text-[11px] text-[var(--color-muted)] mt-0.5 truncate" title={platformCredits.sonic_credits?.message || ""}>
-              {platformCredits.sonic_credits?.message || "Character / TTS credits"} · ~$0.075 / 1k chars
-            </div>
-          </div>
-
-          <div className="p-3.5 rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xs">
-            <span className="text-xs text-[var(--color-muted)] font-medium">Sonic Voice Agent Remaining</span>
-            <div className="text-xl font-semibold text-emerald-600 dark:text-emerald-400 mt-1 font-mono">
-              {platformCredits.sonic_credits?.remaining_agent_dollars !== null && platformCredits.sonic_credits?.remaining_agent_dollars !== undefined
-                ? `$${platformCredits.sonic_credits.remaining_agent_dollars.toFixed(2)}`
-                : platformCredits.sonic_credits?.connected
-                ? "Active"
-                : "Not Configured"}
-            </div>
-            <div className="text-[11px] text-[var(--color-muted)] mt-0.5 truncate" title={platformCredits.sonic_credits?.message || ""}>
-              {platformCredits.sonic_credits?.message || "Voice agent dollar balance"} · ~$0.03/min
-            </div>
-          </div>
-
-          <div className="p-3.5 rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xs">
-            <span className="text-xs text-[var(--color-muted)] font-medium">Today&apos;s Platform Expense</span>
-            {(() => {
-              const todayIso = new Date().toISOString().slice(0, 10);
-              const todayRow = (platformCredits.daily_expenses || []).find((d) => d.date === todayIso);
-              return (
-                <>
-                  <div className="text-xl font-semibold text-rose-600 dark:text-rose-400 mt-1 font-mono">
-                    ${(todayRow?.total_cost ?? 0).toFixed(3)}
-                  </div>
-                  <div className="text-[11px] text-[var(--color-muted)] mt-0.5">
-                    {todayRow ? `${todayRow.total_calls} calls · ${todayRow.billed_minutes} mins` : "No calls today"}
-                  </div>
-                </>
-              );
-            })()}
-          </div>
-
-          <div className="p-3.5 rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xs">
-            <span className="text-xs text-[var(--color-muted)] font-medium">Twilio Available Balance</span>
-            <div className="text-xl font-semibold text-emerald-600 dark:text-emerald-400 mt-1 font-mono">
-              {twilioBalance?.current_balance !== null && twilioBalance?.current_balance !== undefined
-                ? `$${twilioBalance.current_balance.toFixed(2)}`
-                : twilioBalance?.configured
-                ? "Active"
-                : "--"}
-            </div>
-            <div className="text-[11px] text-[var(--color-muted)] mt-0.5 truncate">
-              {twilioBalance?.currency || "USD"} · ~$0.014/min (US outbound)
-            </div>
-          </div>
-
-          <div className="p-3.5 rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xs">
-            <span className="text-xs text-[var(--color-muted)] font-medium">Plivo Available Balance</span>
-            <div className="text-xl font-semibold text-emerald-600 dark:text-emerald-400 mt-1 font-mono">
-              {plivoBalance?.balance !== null && plivoBalance?.balance !== undefined
-                ? `$${plivoBalance.balance.toFixed(2)}`
-                : plivoBalance?.configured
-                ? "Active"
-                : "--"}
-            </div>
-            <div className="text-[11px] text-[var(--color-muted)] mt-0.5 truncate" title={plivoBalance?.message || ""}>
-              {plivoBalance?.configured ? `${plivoBalance?.currency || "USD"} · ~$0.0085/min (domestic)` : (plivoBalance?.message || "Not configured")}
-            </div>
-          </div>
-        </div>
-      )}
 
       {error && (
         <Alert type="danger" onDismiss={() => setError(null)}>
@@ -594,22 +519,81 @@ export const SuperAdminPanel: React.FC = () => {
         </Alert>
       )}
 
-      {/* Tabs */}
-      <Tabs
-        tabs={[
-          { id: "organizations", label: "Organizations", icon: <Building2 className="w-3.5 h-3.5" /> },
-          { id: "users", label: "Users", icon: <Users className="w-3.5 h-3.5" /> },
-          { id: "credits", label: "Credits", icon: <Coins className="w-3.5 h-3.5 text-amber-500" /> },
-          { id: "cost_tracking", label: "Usage & Cost", icon: <DollarSign className="w-3.5 h-3.5 text-emerald-500" /> },
-          { id: "twilio_usage", label: "Twilio", icon: <PhoneCall className="w-3.5 h-3.5 text-blue-500" /> },
-          { id: "voice_rules", label: "Voice Rules", icon: <Sparkles className="w-3.5 h-3.5" /> },
-          { id: "assign_agent", label: "Assign Agent", icon: <Bot className="w-3.5 h-3.5 text-indigo-500" /> },
-          { id: "activity_log", label: "Activity Log", icon: <ScrollText className="w-3.5 h-3.5" /> },
-        ]}
-        activeTab={activeTab}
-        onChange={setActiveTab}
-        variant="underline"
-      />
+      {/* Sarvam-Style Sub-Sidebar + Content Layout */}
+      <div className="flex flex-col lg:flex-row gap-6 items-start">
+        <aside className="w-full lg:w-56 shrink-0 space-y-4">
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-[var(--color-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={navSearch}
+              onChange={(e) => setNavSearch(e.target.value)}
+              placeholder="Search sections..."
+              className="w-full pl-8 pr-3 py-1.5 text-xs rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-heading)] placeholder:text-[var(--color-muted)] focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
+            />
+          </div>
+
+          {[
+            {
+              group: "Directory & Access",
+              items: [
+                { id: "organizations", label: "Organizations", icon: <Building2 className="w-3.5 h-3.5" /> },
+                { id: "users", label: "Users", icon: <Users className="w-3.5 h-3.5" /> },
+                { id: "assign_agent", label: "Assign Agent", icon: <Bot className="w-3.5 h-3.5" /> },
+              ],
+            },
+            {
+              group: "Billing & Telemetry",
+              items: [
+                { id: "balances", label: "Provider Balances", icon: <Wallet className="w-3.5 h-3.5" /> },
+                { id: "credits", label: "Credits", icon: <Coins className="w-3.5 h-3.5" /> },
+                { id: "cost_tracking", label: "Usage & Cost", icon: <DollarSign className="w-3.5 h-3.5" /> },
+                { id: "twilio_usage", label: "Twilio", icon: <PhoneCall className="w-3.5 h-3.5" /> },
+              ],
+            },
+            {
+              group: "Governance",
+              items: [
+                { id: "voice_rules", label: "Voice Rules", icon: <Sparkles className="w-3.5 h-3.5" /> },
+                { id: "activity_log", label: "Activity Log", icon: <ScrollText className="w-3.5 h-3.5" /> },
+              ],
+            },
+          ].map((section) => {
+            const filtered = section.items.filter((item) =>
+              item.label.toLowerCase().includes(navSearch.trim().toLowerCase())
+            );
+            if (filtered.length === 0) return null;
+            return (
+              <div key={section.group} className="space-y-1">
+                <div className="px-2.5 text-[11px] font-medium text-[var(--color-muted)]">
+                  {section.group}
+                </div>
+                <nav className="space-y-0.5">
+                  {filtered.map((item) => {
+                    const isActive = activeTab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setActiveTab(item.id)}
+                        className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 text-xs rounded-[var(--radius-main,0.375rem)] transition-colors text-left ${
+                          isActive
+                            ? "bg-[var(--color-surface)] border border-[var(--color-border)] font-medium text-[var(--color-heading)] shadow-2xs"
+                            : "text-[var(--color-muted)] hover:text-[var(--color-heading)] hover:bg-[var(--color-surface)]/60 border border-transparent"
+                        }`}
+                      >
+                        {item.icon}
+                        <span>{item.label}</span>
+                      </button>
+                    );
+                  })}
+                </nav>
+              </div>
+            );
+          })}
+        </aside>
+
+        <div className="flex-1 min-w-0 w-full">
 
       {/* TAB 1: Organizations Directory */}
       {activeTab === "organizations" && (
@@ -707,6 +691,105 @@ export const SuperAdminPanel: React.FC = () => {
       {activeTab === "assign_agent" && (
         <SuperAdminAssignAgentTab organizations={organizations} />
       )}
+
+      {/* Provider Balances Sub-Page */}
+      {activeTab === "balances" && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div className="p-4 rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xs">
+              <span className="text-xs text-[var(--color-muted)] font-medium">Voice Engine Dollars Remaining</span>
+              <div className="text-xl font-semibold text-amber-600 dark:text-amber-400 mt-1 font-mono">
+                {platformCredits?.voice_engine?.balance !== null && platformCredits?.voice_engine?.balance !== undefined
+                  ? `$${platformCredits.voice_engine.balance.toFixed(2)}`
+                  : platformCredits?.voice_engine?.connected
+                  ? "Active"
+                  : "Not Configured"}
+              </div>
+              <div className="text-[11px] text-[var(--color-muted)] mt-0.5 truncate" title={platformCredits?.voice_engine?.message || platformCredits?.voice_engine?.project_name || ""}>
+                {platformCredits?.voice_engine?.requires_billing_scope
+                  ? "Needs 'billing:read' scope on key"
+                  : platformCredits?.voice_engine?.project_name || "Real-Time Spoken AI"}
+              </div>
+            </div>
+
+            <div className="p-4 rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xs">
+              <span className="text-xs text-[var(--color-muted)] font-medium">Sonic Model Credits Remaining</span>
+              <div className="text-xl font-semibold text-indigo-600 dark:text-indigo-400 mt-1 font-mono">
+                {platformCredits?.sonic_credits?.remaining_credits !== null && platformCredits?.sonic_credits?.remaining_credits !== undefined
+                  ? platformCredits.sonic_credits.remaining_credits.toLocaleString()
+                  : platformCredits?.sonic_credits?.connected
+                  ? "Active"
+                  : "Not Configured"}
+              </div>
+              <div className="text-[11px] text-[var(--color-muted)] mt-0.5 truncate" title={platformCredits?.sonic_credits?.message || ""}>
+                {platformCredits?.sonic_credits?.message || "Character / TTS credits"} · ~$0.075 / 1k chars
+              </div>
+            </div>
+
+            <div className="p-4 rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xs">
+              <span className="text-xs text-[var(--color-muted)] font-medium">Sonic Voice Agent Remaining</span>
+              <div className="text-xl font-semibold text-emerald-600 dark:text-emerald-400 mt-1 font-mono">
+                {platformCredits?.sonic_credits?.remaining_agent_dollars !== null && platformCredits?.sonic_credits?.remaining_agent_dollars !== undefined
+                  ? `$${platformCredits.sonic_credits.remaining_agent_dollars.toFixed(2)}`
+                  : platformCredits?.sonic_credits?.connected
+                  ? "Active"
+                  : "Not Configured"}
+              </div>
+              <div className="text-[11px] text-[var(--color-muted)] mt-0.5 truncate" title={platformCredits?.sonic_credits?.message || ""}>
+                {platformCredits?.sonic_credits?.message || "Voice agent dollar balance"} · ~$0.03/min
+              </div>
+            </div>
+
+            <div className="p-4 rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xs">
+              <span className="text-xs text-[var(--color-muted)] font-medium">Today&apos;s Platform Expense</span>
+              {(() => {
+                const todayIso = new Date().toISOString().slice(0, 10);
+                const todayRow = (platformCredits?.daily_expenses || []).find((d) => d.date === todayIso);
+                return (
+                  <>
+                    <div className="text-xl font-semibold text-rose-600 dark:text-rose-400 mt-1 font-mono">
+                      ${(todayRow?.total_cost ?? 0).toFixed(3)}
+                    </div>
+                    <div className="text-[11px] text-[var(--color-muted)] mt-0.5">
+                      {todayRow ? `${todayRow.total_calls} calls · ${todayRow.billed_minutes} mins` : "No calls today"}
+                    </div>
+                  </>
+                );
+              })()}
+            </div>
+
+            <div className="p-4 rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xs">
+              <span className="text-xs text-[var(--color-muted)] font-medium">Twilio Available Balance</span>
+              <div className="text-xl font-semibold text-emerald-600 dark:text-emerald-400 mt-1 font-mono">
+                {twilioBalance?.current_balance !== null && twilioBalance?.current_balance !== undefined
+                  ? `$${twilioBalance.current_balance.toFixed(2)}`
+                  : twilioBalance?.configured
+                  ? "Active"
+                  : "--"}
+              </div>
+              <div className="text-[11px] text-[var(--color-muted)] mt-0.5 truncate">
+                {twilioBalance?.currency || "USD"} · ~$0.014/min (US outbound)
+              </div>
+            </div>
+
+            <div className="p-4 rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xs">
+              <span className="text-xs text-[var(--color-muted)] font-medium">Plivo Available Balance</span>
+              <div className="text-xl font-semibold text-emerald-600 dark:text-emerald-400 mt-1 font-mono">
+                {plivoBalance?.balance !== null && plivoBalance?.balance !== undefined
+                  ? `$${plivoBalance.balance.toFixed(2)}`
+                  : plivoBalance?.configured
+                  ? "Active"
+                  : "--"}
+              </div>
+              <div className="text-[11px] text-[var(--color-muted)] mt-0.5 truncate" title={plivoBalance?.message || ""}>
+                {plivoBalance?.configured ? `${plivoBalance?.currency || "USD"} · ~$0.0085/min (domestic)` : (plivoBalance?.message || "Not configured")}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+        </div>
+      </div>
 
       {/* Provision Organization Modal */}
       <Modal

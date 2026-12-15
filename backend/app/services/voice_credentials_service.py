@@ -5,10 +5,11 @@ from typing import Awaitable, Callable, Dict, List, Literal, Optional
 from app.core.security import decrypt_token, encrypt_token
 import httpx
 
-from app.models.voice_credentials import DEFAULT_LLM_API_VERSION, KeySlot, LlmSlot, VoiceCredentials
+from app.models.voice_credentials import DEFAULT_LLM_API_VERSION, KeySlot, LlmSlot, VoiceCredentials, VoiceStack
 from app.providers.pipeline.llm import AzureChatStream, LlmTimeout, LlmUnavailable
 from app.providers.cartesia.client import validate_key as validate_tts_key
 from app.providers.deepgram.client_check import validate_engine_key
+from app.providers.sarvam.client_check import check_key as check_indic_key
 from app.repositories.activity_log_repository import ActivityLogRepository
 from app.repositories.voice_credentials_repository import VoiceCredentialsRepository
 from app.voice_stack.resolver import PLATFORM_ROOT_ORG_ID, custom_pipeline_default_enabled, platform_keys
@@ -63,7 +64,17 @@ def _view(creds: VoiceCredentials) -> Dict:
         "engine": _slot_view(creds.engine),
         "tts": _slot_view(creds.tts),
         "llm": _llm_view(creds.llm),
+        "indic": _slot_view(creds.indic),
+        "stack": creds.stack.model_dump(mode="json") if creds.stack is not None else None,
     }
+
+
+async def _check_indic_slot(slot: KeySlot, transport=None) -> str:
+    """Checks the stored Indic key with one tiny request and updates the slot status. Returns a neutral result code."""
+    code = await check_indic_key(decrypt_token(slot.encrypted_api_key), transport=transport)
+    # An empty balance still means the key itself works; an unreachable service says nothing about the key.
+    _apply_validation(slot, {"valid": True, "no_credits": True, "invalid": False}.get(code))
+    return code
 
 
 def _apply_validation(slot: KeySlot, result: Optional[bool]) -> None:
@@ -143,8 +154,11 @@ class VoiceCredentialsService:
         llm_api_key: Optional[str] = None,
         llm_deployment: Optional[str] = None,
         llm_api_version: Optional[str] = None,
+        stack: Optional[object] = None,
+        indic_key: Optional[str] = None,
     ) -> Dict:
-        creds = await self._load(org_id)
+        # Work on a copy: a rejected change must never leave the cached document half-updated.
+        creds = (await self._load(org_id)).model_copy(deep=True)
         changed: List[str] = []
         if voice_engine is not None:
             creds.voice_engine = voice_engine
@@ -178,13 +192,31 @@ class VoiceCredentialsService:
             _set_key(creds.tts, tts_key, "own")
             changed.append("tts_key")
         changed += self._apply_llm(creds.llm, llm_endpoint, llm_api_key, llm_deployment, llm_api_version)
+        if stack is not None:
+            creds.stack = stack if isinstance(stack, VoiceStack) else VoiceStack(**stack)  # type: ignore[arg-type]
+            changed.append("stack")
+        indic_key = (indic_key or "").strip() or None
+        if indic_key:
+            _set_key(creds.indic, indic_key, "own")
+            changed.append("indic_key")
+        if creds.stack is not None and creds.stack.uses_indic:
+            if creds.voice_engine != "custom":
+                raise ValueError("The Indic voice stack requires the Economy voice plan")
+            if not creds.indic.encrypted_api_key:
+                raise ValueError("A key is required for the Indic voice stack")
         await self._validate_slots(creds, bool(engine_key), bool(tts_key))
+        indic_check: Optional[str] = None
+        if indic_key:
+            indic_check = await _check_indic_slot(creds.indic)
         creds.updated_by = actor_id
         creds.updated_at = _now()
         await self._repo.save(creds)
         if changed:
             await self._record("voice_credentials_updated", org_id, actor_id, changed)
-        return _view(creds)
+        view = _view(creds)
+        if indic_check is not None:
+            view["indic_check"] = indic_check
+        return view
 
     @staticmethod
     def _apply_llm(
@@ -307,7 +339,7 @@ class VoiceCredentialsService:
             await self._record("voice_credentials_imported", org_id, actor_id, imported)
         return {**_view(creds), "import_report": {"imported": imported, "llm_message": llm_message}}
 
-    async def clear(self, org_id: str, slot: Literal["engine", "tts"], *, actor_id: str) -> Dict:
+    async def clear(self, org_id: str, slot: Literal["engine", "tts", "indic"], *, actor_id: str) -> Dict:
         creds = await self._load(org_id)
         setattr(creds, slot, KeySlot())
         creds.updated_by = actor_id
@@ -319,5 +351,11 @@ class VoiceCredentialsService:
     async def verify(self, org_id: str) -> Dict:
         creds = await self._load(org_id)
         await self._validate_slots(creds, True, True)
+        indic_check: Optional[str] = None
+        if creds.indic.encrypted_api_key:
+            indic_check = await _check_indic_slot(creds.indic)
         await self._repo.save(creds)
-        return _view(creds)
+        view = _view(creds)
+        if indic_check is not None:
+            view["indic_check"] = indic_check
+        return view

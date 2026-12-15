@@ -25,7 +25,10 @@ import {
   Shield,
   Volume2,
   Cpu,
-  Copy
+  Copy,
+  Users,
+  Search,
+  X
 } from "lucide-react";
 import { PageHeader } from "./ui/PageHeader";
 import { Button } from "./ui/Button";
@@ -71,6 +74,10 @@ export function AIAgentDialerView({
   const [numbersLoaded, setNumbersLoaded] = useState(false);
   const [numberOptions, setNumberOptions] = useState<TelephonyNumberOption[]>([]);
   const [toNumber, setToNumber] = useState("");
+  const [contacts, setContacts] = useState<Array<{ id: string; first_name?: string; last_name?: string; full_name?: string; phone_number?: string; phone?: string; company?: string }>>([]);
+  const [showContactPicker, setShowContactPicker] = useState(false);
+  const [contactSearch, setContactSearch] = useState("");
+  const [selectedContactName, setSelectedContactName] = useState<string | null>(null);
   const [customPrompt, setCustomPrompt] = useState("");
   const [showCustomPrompt, setShowCustomPrompt] = useState(false);
   const [calls, setCalls] = useState<CallRecord[]>([]);
@@ -159,16 +166,18 @@ export function AIAgentDialerView({
   async function loadData() {
     try {
       setLoading(true);
-      const [twCfg, agentsRes, callList] = await Promise.all([
+      const [twCfg, agentsRes, callList, prospectsRes] = await Promise.all([
         fetchApi<TwilioConfig | null>("/twilio/configuration").catch(() => null),
         fetchApi<AvailableAgentsResponse>("/agents/available").catch(() => ({ my_agents: [], default_agents: [] })),
         fetchApi<CallRecord[]>("/calls?type=ai", LIVE).catch(() => []),
+        fetchApi<{ items?: any[] }>("/prospects?limit=200").catch(() => ({ items: [] })),
       ]);
 
       const customAgents = (agentsRes.my_agents || []).filter(isDialableCustomAgent);
       setConfig(twCfg);
       setAvailableAgents({ my_agents: customAgents, default_agents: [] });
       setCalls(callList);
+      setContacts((prospectsRes?.items || []).filter((c) => c.phone_number || c.phone));
 
       // Select default agent if none is currently selected
       if (!selectedAgentId) {
@@ -236,6 +245,7 @@ export function AIAgentDialerView({
     setCallState("idle");
     setCalling(false);
     setActiveCallSid(null);
+    setActiveSessionId(null);
     stopTimer();
   }
 
@@ -253,7 +263,12 @@ export function AIAgentDialerView({
   }
 
   function connectTelemetryStream(sessionId: string) {
-    if (telemetryWsRef.current) telemetryWsRef.current.close();
+    if (telemetryWsRef.current) {
+      telemetryWsRef.current.onmessage = null;
+      telemetryWsRef.current.onclose = null;
+      telemetryWsRef.current.close();
+      telemetryWsRef.current = null;
+    }
     const rawApiBase = import.meta.env.VITE_API_BASE_URL || `http://${window.location.hostname}:8000/api/v1`;
     const wsUrl = rawApiBase.replace(/^http/, "ws").replace(/\/api\/v1\/?$/, "") + `/api/v1/voice/telemetry/${sessionId}`;
     const ws = new WebSocket(wsUrl);
@@ -465,8 +480,15 @@ export function AIAgentDialerView({
     } finally {
       setCalling(false);
       setCallState("idle");
+      setActiveCallSid(null);
+      setActiveSessionId(null);
       stopTimer();
-      if (telemetryWsRef.current) telemetryWsRef.current.close();
+      if (telemetryWsRef.current) {
+        telemetryWsRef.current.onmessage = null;
+        telemetryWsRef.current.onclose = null;
+        telemetryWsRef.current.close();
+        telemetryWsRef.current = null;
+      }
       refreshCalls();
     }
   }
@@ -768,17 +790,51 @@ export function AIAgentDialerView({
             </div>
 
             {/* Destination Phone Number */}
-            <div>
-              <label className="block text-xs font-medium text-[var(--color-heading)] mb-1.5">
-                Destination Phone Number (To)
-              </label>
+            <div className="relative">
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-xs font-medium text-[var(--color-heading)]">
+                  Destination Phone Number (To)
+                </label>
+                <button
+                  type="button"
+                  disabled={calling}
+                  onClick={() => setShowContactPicker((prev) => !prev)}
+                  className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--color-primary)] hover:underline disabled:opacity-50 cursor-pointer"
+                >
+                  <Users className="w-3 h-3" />
+                  <span>{showContactPicker ? "Hide Contacts" : `Select Contact (${contacts.length})`}</span>
+                </button>
+              </div>
+
+              {selectedContactName && (
+                <div className="mb-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--color-primary)]/10 text-[var(--color-primary)] text-[11px] font-medium">
+                  <Users className="w-3 h-3" />
+                  <span>{selectedContactName}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedContactName(null);
+                      setToNumber("");
+                    }}
+                    className="hover:text-[var(--color-danger)] cursor-pointer"
+                    title="Clear selected contact"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              )}
+
               <div className="relative flex items-center">
                 <input
                   type="tel"
                   value={toNumber}
-                  onChange={(e) => setToNumber(sanitizePhoneNumber(e.target.value))}
+                  onChange={(e) => {
+                    setSelectedContactName(null);
+                    setToNumber(sanitizePhoneNumber(e.target.value));
+                  }}
                   onPaste={(e) => {
                     e.preventDefault();
+                    setSelectedContactName(null);
                     const pasted = e.clipboardData.getData("text");
                     setToNumber(sanitizePhoneNumber(pasted));
                   }}
@@ -789,7 +845,10 @@ export function AIAgentDialerView({
                 {toNumber.length > 0 && !calling && (
                   <button
                     type="button"
-                    onClick={() => setToNumber((prev) => prev.slice(0, -1))}
+                    onClick={() => {
+                      setSelectedContactName(null);
+                      setToNumber((prev) => prev.slice(0, -1));
+                    }}
                     className="absolute right-2 p-1 text-[var(--color-muted)] hover:text-[var(--color-danger)] transition-colors cursor-pointer"
                     title="Backspace"
                   >
@@ -797,6 +856,110 @@ export function AIAgentDialerView({
                   </button>
                 )}
               </div>
+
+              {!showContactPicker && !selectedContactName && !calling && toNumber.replace(/\D/g, "").length >= 3 && (() => {
+                const typedDigits = toNumber.replace(/\D/g, "");
+                const matches = contacts.filter((c) => {
+                  const phoneDigits = (c.phone_number || c.phone || "").replace(/\D/g, "");
+                  return phoneDigits.includes(typedDigits);
+                }).slice(0, 6);
+                if (matches.length === 0) return null;
+                return (
+                  <div className="mt-1.5 rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-md divide-y divide-[var(--color-border)]/50 overflow-hidden">
+                    {matches.map((c) => {
+                      const displayName = (c.full_name || `${c.first_name || ""} ${c.last_name || ""}`).trim() || "Unnamed Contact";
+                      const rawPhone = c.phone_number || c.phone || "";
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => {
+                            setToNumber(sanitizePhoneNumber(rawPhone));
+                            setSelectedContactName(c.company ? `${displayName} · ${c.company}` : displayName);
+                          }}
+                          className="w-full px-3 py-2 text-left hover:bg-[var(--color-surface-muted)]/60 transition-colors flex items-center justify-between gap-2 cursor-pointer"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-medium text-[var(--color-heading)] truncate">{displayName}</div>
+                            {c.company && (
+                              <div className="text-[11px] text-[var(--color-muted)] truncate">{c.company}</div>
+                            )}
+                          </div>
+                          <span className="text-xs font-mono text-[var(--color-primary)] shrink-0">{rawPhone}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
+
+              {showContactPicker && !calling && (
+                <div className="mt-2 rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-md overflow-hidden">
+                  <div className="p-2 border-b border-[var(--color-border)] flex items-center gap-2 bg-[var(--color-surface-muted)]/40">
+                    <Search className="w-3.5 h-3.5 text-[var(--color-muted)] shrink-0" />
+                    <input
+                      type="text"
+                      value={contactSearch}
+                      onChange={(e) => setContactSearch(e.target.value)}
+                      placeholder="Search contacts by name, phone, or company..."
+                      className="w-full text-xs bg-transparent text-[var(--color-heading)] placeholder:text-[var(--color-muted)] focus:outline-none"
+                      autoFocus
+                    />
+                    {contactSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setContactSearch("")}
+                        className="text-[var(--color-muted)] hover:text-[var(--color-heading)] cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                  <div className="max-h-52 overflow-y-auto divide-y divide-[var(--color-border)]/50">
+                    {(() => {
+                      const q = contactSearch.trim().toLowerCase();
+                      const filtered = contacts.filter((c) => {
+                        const name = (c.full_name || `${c.first_name || ""} ${c.last_name || ""}`).trim().toLowerCase();
+                        const phone = (c.phone_number || c.phone || "").toLowerCase();
+                        const company = (c.company || "").toLowerCase();
+                        return !q || name.includes(q) || phone.includes(q) || company.includes(q);
+                      });
+                      if (filtered.length === 0) {
+                        return (
+                          <div className="px-3 py-4 text-center text-xs text-[var(--color-muted)]">
+                            {contacts.length === 0 ? "No contacts with phone numbers found." : "No matching contacts."}
+                          </div>
+                        );
+                      }
+                      return filtered.slice(0, 50).map((c) => {
+                        const displayName = (c.full_name || `${c.first_name || ""} ${c.last_name || ""}`).trim() || "Unnamed Contact";
+                        const rawPhone = c.phone_number || c.phone || "";
+                        return (
+                          <button
+                            key={c.id}
+                            type="button"
+                            onClick={() => {
+                              setToNumber(sanitizePhoneNumber(rawPhone));
+                              setSelectedContactName(c.company ? `${displayName} · ${c.company}` : displayName);
+                              setShowContactPicker(false);
+                              setContactSearch("");
+                            }}
+                            className="w-full px-3 py-2 text-left hover:bg-[var(--color-surface-muted)]/60 transition-colors flex items-center justify-between gap-2 cursor-pointer"
+                          >
+                            <div className="min-w-0">
+                              <div className="text-xs font-medium text-[var(--color-heading)] truncate">{displayName}</div>
+                              {c.company && (
+                                <div className="text-[11px] text-[var(--color-muted)] truncate">{c.company}</div>
+                              )}
+                            </div>
+                            <span className="text-xs font-mono text-[var(--color-muted)] shrink-0">{rawPhone}</span>
+                          </button>
+                        );
+                      });
+                    })()}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Custom Opening Greeting Override (Optional) */}

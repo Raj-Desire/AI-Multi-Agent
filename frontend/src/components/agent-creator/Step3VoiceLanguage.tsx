@@ -410,6 +410,98 @@ export const NATIVE_DEFAULT_GREETINGS: Record<string, string> = {
   uk: "Вітаю! Дякуємо за звернення. Чим можу допомогти вам сьогодні?"
 };
 
+export interface IndicVoice { id: string; name: string; style: string; language: string; language_label: string }
+
+/** Indic voice ids look like "pooja_gu_conversational": lowercase words joined by underscores, no dashes. */
+export function isIndicVoiceId(voiceId?: string): boolean {
+  return /^[a-z]+_[a-z]{2,4}_[a-z_]+$/.test(voiceId || "");
+}
+
+function IndicVoicePicker({
+  voices, selectedId, language, playingId, error, onSelect, onPlay,
+}: {
+  voices: IndicVoice[];
+  selectedId: string;
+  language: string;
+  playingId: string | null;
+  error: string | null;
+  onSelect: (id: string, lang: string) => void;
+  onPlay: (id: string, lang: string) => void;
+}) {
+  const [allLanguages, setAllLanguages] = useState(false);
+  const [query, setQuery] = useState("");
+  const shown = voices.filter((v) => {
+    if (!allLanguages && v.language !== language) return false;
+    const q = query.trim().toLowerCase();
+    return !q || `${v.name} ${v.style} ${v.language_label}`.toLowerCase().includes(q);
+  });
+  const selected = voices.find((v) => v.id === selectedId);
+  return (
+    <div className="p-4 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-[var(--radius-main,0.375rem)] shadow-2xs space-y-3 relative z-30">
+      <div className="flex items-start justify-between gap-2 border-b border-[var(--color-border)]/60 pb-3">
+        <div>
+          <label className="block text-xs font-semibold text-[var(--color-heading)]">Indic Voice</label>
+          <p className="text-[11px] text-[var(--color-muted)] mt-0.5">
+            This organization speaks with Indic voices. Pick one for this agent.
+          </p>
+        </div>
+        {selected && (
+          <span className="text-[11px] px-2 py-1 rounded bg-[var(--color-primary-light)] text-[var(--color-primary)] font-medium">
+            {selected.name} · {selected.style || selected.language_label}
+          </span>
+        )}
+      </div>
+      <div className="flex flex-col sm:flex-row gap-2">
+        <input
+          type="text"
+          aria-label="Search voices"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search by name or style"
+          className="flex-1 h-8 px-2 text-xs bg-[var(--color-surface-muted)] border border-[var(--color-border)] rounded text-[var(--color-heading)]"
+        />
+        <label className="inline-flex items-center gap-2 text-xs text-[var(--color-heading)]">
+          <input type="checkbox" checked={allLanguages} onChange={(e) => setAllLanguages(e.target.checked)} />
+          Show all languages
+        </label>
+      </div>
+      {!allLanguages && shown.length === 0 && (
+        <p className="text-[11px] text-[var(--color-muted)]">No Indic voices for the selected language. Tick "Show all languages" or change the language.</p>
+      )}
+      <div role="listbox" aria-label="Indic voices" className="max-h-64 overflow-y-auto divide-y divide-[var(--color-border)]/60 border border-[var(--color-border)] rounded">
+        {shown.map((v) => {
+          const active = v.id === selectedId;
+          const playing = playingId === v.id;
+          return (
+            <div
+              key={v.id}
+              role="option"
+              aria-selected={active}
+              className={`flex items-center gap-3 px-3 py-2 text-xs ${active ? "bg-[var(--color-primary-light)]" : "hover:bg-[var(--color-surface-muted)]"}`}
+            >
+              <button
+                type="button"
+                aria-label={playing ? `Stop ${v.name}` : `Play ${v.name}`}
+                onClick={() => onPlay(v.id, v.language)}
+                className="w-7 h-7 rounded-full flex items-center justify-center bg-[var(--color-primary)] text-white shrink-0 cursor-pointer"
+              >
+                {playing ? <Square className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+              </button>
+              <button type="button" onClick={() => onSelect(v.id, v.language)} className="flex-1 min-w-0 text-left cursor-pointer">
+                <span className="font-semibold text-[var(--color-heading)]">{v.name}</span>
+                <span className="ml-2 text-[var(--color-muted)]">{v.style}</span>
+              </button>
+              <span className="text-[10px] text-[var(--color-muted)] shrink-0">{v.language_label}</span>
+              {active && <Check className="w-4 h-4 text-[var(--color-primary)] shrink-0" />}
+            </div>
+          );
+        })}
+      </div>
+      {error && <p className="text-[10px] text-[var(--color-danger)] font-medium">{error}</p>}
+    </div>
+  );
+}
+
 export function Step3VoiceLanguage({
   agentData,
   setAgentData,
@@ -423,7 +515,7 @@ export function Step3VoiceLanguage({
 
   // Organizations on their own keys get one engine only; legacy / platform-mode orgs (or a failed lookup) see both.
   const [engineLock, setEngineLock] = useState<"flux" | "sonic" | null>(null);
-  const { profile: viewerProfile } = useCustomPipelineAllowed({
+  const { profile: viewerProfile, indicVoice } = useCustomPipelineAllowed({
     agentOrgId: agentData.organization_id,
     viewerOrgId: viewerOrganizationId,
     isSuperAdmin
@@ -443,6 +535,26 @@ export function Step3VoiceLanguage({
       }
     }
   }, [viewerProfile]);
+
+  // Indic voices (only loaded for organizations whose voice runs on the Indic provider)
+  const [indicVoices, setIndicVoices] = useState<IndicVoice[]>([]);
+  useEffect(() => {
+    if (!indicVoice) return;
+    let cancelled = false;
+    fetchApi<{ data: IndicVoice[] }>("/voice/indic-voices", LIVE)
+      .then((r) => { if (!cancelled && Array.isArray(r?.data)) setIndicVoices(r.data); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [indicVoice]);
+
+  // An agent that has no Indic voice yet (new, or created before the org moved to Indic) starts on one for its language.
+  useEffect(() => {
+    if (!indicVoice || indicVoices.length === 0 || isIndicVoiceId(agentData.voice?.voice)) return;
+    if (agentData.agent_id) return; // saved agents are never changed silently
+    const lang = agentData.voice?.language || "en";
+    const pick = indicVoices.find((v) => v.language === lang && v.style.startsWith("convers")) || indicVoices.find((v) => v.language === lang) || indicVoices[0];
+    handleVoiceChange(pick.id, pick.language);
+  }, [indicVoice, indicVoices]);
 
   // Cartesia Sonic dynamic voices list
   const [sonicVoices, setSonicVoices] = useState<any[]>(POPULAR_SONIC_VOICES);
@@ -650,7 +762,7 @@ export function Step3VoiceLanguage({
         body: JSON.stringify({
           text: sampleText,
           voice: voiceId,
-          provider: isSonicVoice ? "cartesia" : "deepgram",
+          provider: isIndicVoiceId(voiceId) ? "indic" : isSonicVoice ? "cartesia" : "deepgram",
           language: targetLang || "en"
         })
       });
@@ -768,6 +880,16 @@ export function Step3VoiceLanguage({
   };
 
   const handleVoiceChange = (voiceId: string, explicitLang?: string) => {
+    if (isIndicVoiceId(voiceId)) {
+      const ind = indicVoices.find((v) => v.id === voiceId);
+      const lang = explicitLang || ind?.language || agentData.voice?.language || "en";
+      setAgentData((prev) => ({
+        ...prev,
+        voice: { ...prev.voice, provider: "indic", model: "bulbul:v4-flash", voice: voiceId, language: lang },
+        listen: { ...prev.listen, provider: prev.listen?.provider || "deepgram", model: prev.listen?.model || "nova-3", language: lang },
+      }));
+      return;
+    }
     const isSonic = selectedEngine === "sonic" || (!voiceId.startsWith("flux-") && !voiceId.startsWith("aura-") && voiceId.includes("-"));
     const voiceObj = isSonic
       ? (sonicVoices.find((v) => v.id === voiceId) || POPULAR_SONIC_VOICES.find((v) => v.id === voiceId))
@@ -823,6 +945,15 @@ export function Step3VoiceLanguage({
   };
 
   const handleLanguageChange = (lang: string) => {
+    if (indicVoice) {
+      stopCurrentAudio();
+      audioBlobCacheRef.current.clear();
+      const cur = indicVoices.find((v) => v.id === selectedVoiceId);
+      const next = cur && cur.language === lang ? cur : indicVoices.find((v) => v.language === lang);
+      if (next) handleVoiceChange(next.id, lang);
+      else setAgentData((prev) => ({ ...prev, voice: { ...prev.voice, language: lang }, listen: { ...prev.listen, provider: prev.listen?.provider || "deepgram", model: prev.listen?.model || "nova-3", language: lang } }));
+      return;
+    }
     // 1. Find matching native voice for the selected language
     const currentVoiceObj = AURA_VOICES.find((v) => v.id === selectedVoiceId) || sonicVoices.find((v) => v.id === selectedVoiceId);
     let targetVoiceId = selectedVoiceId;
@@ -1011,6 +1142,17 @@ export function Step3VoiceLanguage({
       </div>
 
       {/* Section 1: Rich Production Voice Picker */}
+      {indicVoice ? (
+        <IndicVoicePicker
+          voices={indicVoices}
+          selectedId={selectedVoiceId}
+          language={agentData.voice?.language || "en"}
+          playingId={playingVoiceId}
+          error={audioError}
+          onSelect={(id, lang) => handleVoiceChange(id, lang)}
+          onPlay={(id, lang) => playVoiceSample(id, undefined, lang)}
+        />
+      ) : (
       <div className="p-4 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-[var(--radius-main,0.375rem)] shadow-2xs space-y-3 relative z-30">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[var(--color-border)]/60 pb-3">
           <div>
@@ -1584,6 +1726,7 @@ export function Step3VoiceLanguage({
         </div>
         {audioError && <p className="text-[10px] text-[var(--color-danger)] font-medium">{audioError}</p>}
       </div>
+      )}
 
       {/* Section 2: Speaking Speed & Language */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">

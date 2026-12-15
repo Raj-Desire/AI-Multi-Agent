@@ -6,6 +6,7 @@ import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { Input } from "./ui/Input";
 import { LoadingState } from "./ui/LoadingState";
+import { DEFAULT_INDIC_STACK, IndicStackFields, IndicStackValue, indicApiFields, usesIndic } from "./IndicStackFields";
 
 export interface VoiceCredentialsTabProps {
   organizationId: string;
@@ -187,6 +188,139 @@ function LanguageModelSection({
               Yes, clear
             </Button>
             <Button variant="ghost" size="sm" onClick={() => setConfirmClear(false)}>Keep settings</Button>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+
+const INDIC_CHECK_MESSAGE: Record<string, { type: "success" | "warning" | "danger"; text: string }> = {
+  valid: { type: "success", text: "The Indic key was accepted." },
+  no_credits: { type: "warning", text: "The Indic key works, but the account has no credits left. Add credits before taking calls." },
+  invalid: { type: "danger", text: "The Indic key was rejected. Check it and save again." },
+  unreachable: { type: "warning", text: "Could not reach the Indic service to check the key. Try Verify again shortly." },
+};
+
+function stackToValue(profile: VoiceProfile): IndicStackValue {
+  const st = profile.stack;
+  if (!st) return DEFAULT_INDIC_STACK;
+  const enabled = st.stt.provider === "sarvam" || st.llm.provider === "sarvam" || st.tts.provider === "sarvam";
+  const full = st.stt.provider === "sarvam" && st.llm.provider === "sarvam" && st.tts.provider === "sarvam";
+  const voiceOnly = st.stt.provider === "default" && st.llm.provider === "azure" && st.tts.provider === "sarvam";
+  return {
+    enabled,
+    custom: enabled && !full && !voiceOnly,
+    stt: st.stt.provider,
+    llm: st.llm.provider,
+    tts: st.tts.provider,
+    voice: st.tts.voice || DEFAULT_INDIC_STACK.voice,
+    silenceMs: st.stt.silence_ms ? String(st.stt.silence_ms) : "",
+    key: "",
+  };
+}
+
+const STACK_RESET = {
+  preset: "standard",
+  stt: { provider: "default" },
+  llm: { provider: "azure" },
+  tts: { provider: "default" },
+};
+
+/** Indic voice stack of an organization (Economy plan only): per-part provider choice and its write-only key. */
+function IndicStackSection({
+  base, profile, busy, run,
+}: {
+  base: string;
+  profile: VoiceProfile;
+  busy: boolean;
+  run: (action: () => Promise<VoiceProfile | void>) => Promise<void>;
+}) {
+  const slot = profile.indic || EMPTY_SLOT;
+  const [value, setValue] = useState<IndicStackValue>(() => stackToValue(profile));
+  const [confirmClear, setConfirmClear] = useState(false);
+  const stackKey = JSON.stringify(profile.stack ?? null);
+
+  useEffect(() => {
+    setValue(stackToValue(profile));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stackKey]);
+
+  const economy = profile.voice_engine === "custom";
+  const saved = stackToValue(profile);
+  const dirty =
+    value.enabled !== saved.enabled || (value.enabled && (value.stt !== saved.stt || value.llm !== saved.llm ||
+      value.tts !== saved.tts || value.voice !== saved.voice || value.silenceMs !== saved.silenceMs)) || !!value.key.trim();
+  const keyOk = !usesIndic(value) || slot.configured || !!value.key.trim();
+  const voiceOk = value.tts !== "sarvam" || !!value.voice.trim();
+  const check = profile.indic_check ? INDIC_CHECK_MESSAGE[profile.indic_check] : null;
+
+  function save() {
+    const body: Record<string, unknown> = usesIndic(value) ? indicApiFields(value) : { stack: STACK_RESET };
+    run(async () => {
+      try {
+        return await fetchApi<VoiceProfile>(base, { method: "PUT", body: JSON.stringify(body) });
+      } finally {
+        setValue((v) => ({ ...v, key: "" }));
+      }
+    });
+  }
+
+  return (
+    <section aria-label="Indic voice stack" className="p-3 rounded-[var(--radius-main,0.375rem)] border border-[var(--color-border)] bg-[var(--color-surface)] space-y-3">
+      <div className="flex flex-wrap items-center gap-2 justify-between">
+        <div className="min-w-0">
+          <h4 className="text-xs font-semibold text-[var(--color-heading)]">Indic voice stack (Economy plan)</h4>
+          <div className="text-[11px] text-[var(--color-muted)]">
+            Runs chosen parts of every call on the Indic provider, with this organization's own key.
+          </div>
+        </div>
+        {slot.configured && <StatusChip configured={slot.configured} status={slot.status} />}
+      </div>
+
+      {!economy && <Alert type="info">Switch the voice plan to Economy to use the Indic voice stack.</Alert>}
+      {check && <Alert type={check.type}>{check.text}</Alert>}
+
+      <IndicStackFields value={value} onChange={setValue} keyIsSaved={slot.configured} />
+
+      <div className="text-[11px] font-mono text-[var(--color-muted)] break-all">
+        {slot.configured ? <span>Key saved ({slot.key_hint})</span> : <span>No key saved</span>}
+        {slot.configured && <span className="font-sans"> · Last verified: {formatWhen(slot.last_verified_at)}</span>}
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" disabled={busy || !economy || !dirty || !keyOk || !voiceOk} aria-label="Save Indic voice stack" onClick={save}>
+          Save
+        </Button>
+        <Button
+          variant="outline" size="sm" disabled={busy || !slot.configured || dirty} aria-label="Verify Indic key"
+          onClick={() => run(async () => fetchApi<VoiceProfile>(`${base}/verify`, { method: "POST" }))}
+        >
+          Verify key
+        </Button>
+        {slot.configured && (
+          <Button variant="outline" size="sm" disabled={busy} aria-label="Clear Indic key" onClick={() => setConfirmClear(true)}>
+            Clear key
+          </Button>
+        )}
+      </div>
+
+      {confirmClear && (
+        <div role="alertdialog" aria-label="Confirm clear Indic key" className="p-2 rounded border border-[var(--color-border)] space-y-2">
+          <p className="text-xs text-[var(--color-heading)]">Remove the Indic key? Calls that use the Indic stack cannot be taken until a new key is saved.</p>
+          <div className="flex gap-2">
+            <Button
+              variant="danger" size="sm" disabled={busy} aria-label="Yes, clear Indic key"
+              onClick={() => run(async () => {
+                const next = await fetchApi<VoiceProfile>(`${base}/keys/indic`, { method: "DELETE" });
+                setConfirmClear(false);
+                return next;
+              })}
+            >
+              Yes, clear key
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => setConfirmClear(false)}>Keep key</Button>
           </div>
         </div>
       )}
@@ -474,6 +608,8 @@ export function VoiceCredentialsTab({ organizationId, canManage }: VoiceCredenti
       <ul className="space-y-2">{visibleSlots.map(slotRow)}</ul>
 
       {canManage && <LanguageModelSection base={base} profile={profile} busy={busy} run={run} onProfile={setProfile} />}
+
+      {canManage && <IndicStackSection base={base} profile={profile} busy={busy} run={run} />}
 
       {canManage && (
         <div className="space-y-2">

@@ -76,6 +76,25 @@ def build_speak_provider(
     Standard (managed) uses Deepgram's built-in Aura and Cartesia integrations with no BYO Cartesia endpoint.
     Orgs restricted by voice_access ("aura" or "cartesia") are held to their allowed engine.
     """
+    if profile is not None and getattr(profile, "indic_active", False) and profile.stack.tts.provider == "sarvam":
+        from app.voice_stack.stack import indic_language
+
+        part = profile.stack.tts
+        agent_speed = getattr(voice, "speed", 1.0) if voice is not None else 1.0
+        # An agent that picked an Indic voice uses it; otherwise the organization's default Indic voice applies.
+        from app.providers.sarvam.voices import is_known_voice
+        agent_voice = getattr(voice, "voice", None) if voice is not None else None
+        chosen = agent_voice if (getattr(voice, "provider", "") == "indic" and agent_voice and is_known_voice(agent_voice)) else part.voice
+        return DeepgramSpeakConfig(
+            provider=DeepgramSpeakProvider(
+                type="indic",  # the organization's stack runs voice on the Indic provider; never a platform voice
+                version=None,
+                model=part.model or "bulbul:v4-flash",
+                voice={"id": chosen},
+                language=part.language or indic_language(language),
+                speed=agent_speed if isinstance(agent_speed, (int, float)) else 1.0,
+            )
+        )
     voice_model = voice.voice or DEFAULT_AURA_VOICE
     raw_provider = getattr(voice, "provider", "deepgram") or "deepgram"
     is_cartesia = is_cartesia_voice(raw_provider, voice_model)

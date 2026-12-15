@@ -4,6 +4,7 @@ Provides real-time developer telemetry WebSocket stream, active session monitori
 """
 
 import asyncio
+import hashlib
 import uuid
 from datetime import datetime, timezone
 import json
@@ -844,7 +845,15 @@ async def browser_preview_stream_websocket(websocket: WebSocket):
                     )
                     preview_org_id[0] = target_org_id
                     try:
-                        deepgram_client = await build_voice_client(target_org_id, **engine_callbacks)
+                        if getattr(preview_profile, "indic_active", False):
+                            # Indic stack runs on the pipeline engine (phone-format audio): convert to and from browser audio.
+                            from app.voice.preview_audio import PreviewAudioAdapter, wrap_on_audio
+                            indic_callbacks = dict(engine_callbacks)
+                            indic_callbacks["on_audio"] = wrap_on_audio(engine_callbacks["on_audio"])
+                            deepgram_client = PreviewAudioAdapter(await build_voice_client(
+                                target_org_id, profile=preview_profile, engine="custom", **indic_callbacks))
+                        else:
+                            deepgram_client = await build_voice_client(target_org_id, **engine_callbacks)
                         from app.numerology.tools import seed_meeting_schedule
                         seed_meeting_schedule(getattr(deepgram_client, "numerology_state", None), agent_config, business_profile)
                     except VoiceCredentialsMissing as vc_err:
@@ -1159,6 +1168,49 @@ async def _sonic_preview_via_engine(text: str, voice: str, language: Optional[st
                     headers={"Cache-Control": "public, max-age=86400", "X-Cache": "MISS"})
 
 
+@router.get("/indic-voices")
+async def list_indic_voices(ctx: TenantContext = Depends(get_tenant_context)):
+    """Speaking voices for organizations whose voice runs on the Indic provider."""
+    from app.providers.sarvam.voices import list_voices
+    return {"data": list_voices()}
+
+
+async def _indic_preview(text: str, voice: str, language: Optional[str], speed: Optional[float], org_id: str):
+    """Short sample for an Indic voice, rendered with the organization's own key (never the platform's)."""
+    from fastapi.responses import Response
+    from app.providers.sarvam.tts import SarvamStreamingTTS
+    from app.providers.sarvam.voices import is_known_voice
+    from app.voice_stack.stack import indic_language
+    from app.voice.preview_synth import mulaw_to_wav
+
+    if not is_known_voice(voice):
+        raise HTTPException(status_code=422, detail="Unknown voice.")
+    try:
+        profile = await resolve_voice_profile(org_id, require_tts=False)
+    except VoiceCredentialsMissing as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    key = (getattr(profile, "indic_key", None) or "").strip()
+    if not getattr(profile, "indic_active", False) or not key:
+        raise HTTPException(status_code=400, detail="Voice engine is not configured for this organization")
+    key_id = hashlib.md5(f"{org_id}:{voice}:{language or ''}:{speed or 1.0}:{text}".encode("utf-8")).hexdigest()
+    if key_id in SAMPLE_SPEECH_CACHE:
+        return Response(content=SAMPLE_SPEECH_CACHE[key_id], media_type="audio/wav", headers={"X-Cache": "RAM-HIT"})
+    pace = float(speed) if isinstance(speed, (int, float)) and 0.5 <= float(speed) <= 2.0 else 1.0
+    tts = SarvamStreamingTTS(key, voice=voice, language=indic_language(language), model="bulbul:v4-flash", pace=pace)
+    try:
+        audio = b"".join([c async for c in tts.speak(text, context_id="preview")])
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"[SampleSpeech] Indic preview failed ({type(e).__name__})")
+        raise HTTPException(status_code=502, detail="Voice engine service unavailable")
+    finally:
+        await tts.close()
+    if len(audio) < 800:
+        raise HTTPException(status_code=502, detail="Voice engine service unavailable")
+    wav = mulaw_to_wav(audio)
+    SAMPLE_SPEECH_CACHE[key_id] = wav
+    return Response(content=wav, media_type="audio/wav", headers={"X-Cache": "MISS"})
+
+
 @router.post("/sample-speech")
 async def generate_sample_speech(payload: SampleSpeechRequest, ctx: TenantContext = Depends(get_tenant_context)):
     """
@@ -1174,6 +1226,9 @@ async def generate_sample_speech(payload: SampleSpeechRequest, ctx: TenantContex
 
     sample_text = sample_text.strip()
     voice = payload.voice or "flux-hannah-en"
+
+    if (payload.provider or "").lower() == "indic":
+        return await _indic_preview(sample_text, voice, payload.language, payload.speed, ctx.organization_id)
 
     from app.voice.language_switcher import normalize_code, voice_languages
     from types import SimpleNamespace
@@ -1419,7 +1474,7 @@ async def initiate_ai_test_call(
         voice_profile = await resolve_voice_profile(ctx.organization_id)
     except VoiceCredentialsMissing as vc_err:
         raise HTTPException(status_code=400, detail=str(vc_err))
-    if not voice_profile.engine_key:
+    if not voice_profile.has_voice_engine:
         raise HTTPException(
             status_code=400,
             detail="Voice engine is not configured. Please verify your backend environment settings."

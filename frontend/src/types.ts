@@ -1651,6 +1651,8 @@ export interface LlmCheck {
 }
 
 export interface VoiceProfile {
+  /** Agents of this organization pick their speaking voice from the Indic voice list. */
+  indic_voice?: boolean;
   organization_id?: string;
   org_name?: string;
   configured: boolean;
@@ -1667,6 +1669,16 @@ export interface VoiceProfile {
   llm?: LlmConfigView;
   /** Result of the last Verify call (verify route only). */
   llm_check?: LlmCheck;
+  /** Indic voice stack (superadmin routes only): the per-part choice and the status of its key. */
+  stack?: {
+    preset?: string;
+    stt: { provider: "default" | "sarvam"; model?: string; language?: string; silence_ms?: number };
+    llm: { provider: "azure" | "sarvam"; model?: string };
+    tts: { provider: "default" | "sarvam"; model?: string; voice?: string; language?: string };
+  } | null;
+  indic?: KeySlotView;
+  /** Result of the last key check when a key was saved or verified. */
+  indic_check?: "valid" | "invalid" | "no_credits" | "unreachable";
   /** Result of "Import from superadmin" (import route only). */
   import_report?: { imported: string[]; llm_message: string | null };
   /** Organization route only: status flags without any detail. */
