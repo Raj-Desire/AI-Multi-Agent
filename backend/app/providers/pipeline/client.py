@@ -56,7 +56,7 @@ _CLIP_END = object()
 _CLIP_FAIL = object()
 PLAYBACK_LEAD_S = 0.3       # how far audio may be handed out ahead of real playback
 AUDIO_BYTES_PER_S = 8000     # 8 kHz mu-law, one byte per sample
-SUPPORTED_VOICE_TYPES = ("cartesia", "deepgram")
+SUPPORTED_VOICE_TYPES = ("cartesia", "deepgram", "indic")
 _NOT_CONFIGURED = "Voice engine is not configured for this organization"
 
 Callback = Optional[Callable[..., Awaitable[Any]]]
@@ -265,6 +265,23 @@ class PipelineVoiceClient:
 
     def _build_missing(self, settings: Any) -> None:
         agent = settings.agent
+        if getattr(self._profile, "indic_active", False):
+            # Organizations whose stack uses the Indic provider build those parts here; every other part, and every
+            # other organization, takes the code below unchanged.
+            from app.voice_stack import stack_parts
+
+            if self._stt is None:
+                self._stt = stack_parts.build_stt(
+                    self._profile, agent,
+                    on_transcript=self._on_stt_transcript, on_speech_started=self._on_speech_started,
+                    on_utterance_end=self._on_utterance_end, on_lost=self._on_stt_lost,
+                )
+            if self._tts is None:
+                self._tts = stack_parts.build_tts(self._profile, agent, _key_fingerprint)
+            if self._llm is None:
+                self._llm = stack_parts.build_llm(self._profile)
+                if self._llm is not None:
+                    self._llm_guard = guard_connection_logs(self._profile.indic_key)
         if self._stt is None:
             from app.providers.pipeline.stt import StreamingSTT
             listen = agent.listen.provider

@@ -1,6 +1,7 @@
 from fastapi import APIRouter, HTTPException, Depends, status, Query, Request
 from app.core.validation import parse_body_without_echo
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
+from app.models.voice_credentials import VoiceStack
 from typing import Literal, List, Dict, Any, Optional
 import uuid
 from app.core.password_policy import validate_password
@@ -46,8 +47,21 @@ class CreateOrganizationPayload(BaseModel):
     engine_key: Optional[str] = Field(None, repr=False)
     tts_key: Optional[str] = Field(None, repr=False)
     import_platform_keys: bool = False
+    # Per-part provider choice (Economy plan only) and the key for the parts that use the Indic provider.
+    stack: Optional[VoiceStack] = None
+    indic_key: Optional[str] = Field(None, repr=False, max_length=500)
 
     _check_password = field_validator("admin_password")(lambda cls, v: validate_password(v))
+
+    @model_validator(mode="after")
+    def _check_stack(self):
+        # Rejected before anything is created, so a bad combination never leaves a half-made organization.
+        if self.stack is not None and self.stack.uses_indic:
+            if self.voice_engine != "custom":
+                raise ValueError("The Indic voice stack requires the Economy voice plan")
+            if not (self.indic_key or "").strip():
+                raise ValueError("A key is required for the Indic voice stack")
+        return self
 
 class CreateAdminPayload(BaseModel):
     username: str = Field(..., min_length=2, max_length=50)
@@ -271,8 +285,11 @@ async def create_organization_and_admin(
         )
         if payload.import_platform_keys:
             await voice_service.import_platform(org_id, actor_id=actor_id)
-        if payload.engine_key or payload.tts_key:
-            await voice_service.save(org_id, actor_id=actor_id, engine_key=payload.engine_key, tts_key=payload.tts_key)
+        if payload.engine_key or payload.tts_key or payload.stack is not None or payload.indic_key:
+            await voice_service.save(
+                org_id, actor_id=actor_id, engine_key=payload.engine_key, tts_key=payload.tts_key,
+                stack=payload.stack, indic_key=payload.indic_key,
+            )
         return SuperadminUserResponse(
             id=new_admin["id"],
             username=new_admin["username"],

@@ -42,6 +42,7 @@ import { SuperAdminCreditsTab } from "./SuperAdminCreditsTab";
 import { SuperAdminActivityLogTab } from "./SuperAdminActivityLogTab";
 import { VoiceCredentialsTab } from "./VoiceCredentialsTab";
 import { OrgVoiceEngineFields, OrgVoiceEngineValue, DEFAULT_ORG_VOICE } from "./OrgVoiceEngineFields";
+import { indicApiFields } from "./IndicStackFields";
 import { useAuth } from "../context/AuthContext";
 import { ChangePasswordModal } from "./ChangePasswordModal";
 
@@ -158,6 +159,7 @@ export const SuperAdminPanel: React.FC = () => {
           orgVoice.ttsKey
             ? { tts_key: orgVoice.ttsKey }
             : {}),
+          ...(orgVoice.voiceEngine === "custom" ? indicApiFields(orgVoice.indic) : {}),
         }),
       });
 
@@ -172,7 +174,7 @@ export const SuperAdminPanel: React.FC = () => {
       await loadData();
     } catch (err: any) {
       // Never leave typed keys behind after a failed attempt; keep the non-secret choices
-      setOrgVoice((v) => ({ ...v, engineKey: "", ttsKey: "" }));
+      setOrgVoice((v) => ({ ...v, engineKey: "", ttsKey: "", indic: { ...v.indic, key: "" } }));
       setError(err.message || "Failed to provision organization.");
     } finally {
       setIsCreatingOrg(false);

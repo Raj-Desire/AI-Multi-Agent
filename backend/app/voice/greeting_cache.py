@@ -45,6 +45,9 @@ class GreetingAudioCache:
         if provider is None:
             return False
         ptype = getattr(provider, "type", "deepgram")
+        if ptype == "indic":
+            voice = getattr(provider, "voice", None)
+            return bool(isinstance(voice, dict) and voice.get("id"))
         if ptype == "cartesia":
             voice = getattr(provider, "voice", None)
             return bool(getattr(provider, "model_id", None) and isinstance(voice, dict) and voice.get("id"))
@@ -130,6 +133,14 @@ class GreetingAudioCache:
     async def _render(self, key: str, text: str, provider: Any, org_id: Optional[str] = None,
                       endpoint: Any = None) -> Optional[bytes]:
         started = time.perf_counter()
+        if getattr(provider, "type", "deepgram") == "indic":
+            audio = await self._render_indic(text, provider, org_id)
+            if audio is None:
+                return None
+            self._remember(key, audio)
+            await asyncio.to_thread(self._persist, key, audio)
+            logger.info(f"[GreetingCache] rendered {len(audio) / 8000.0:.1f}s greeting in {(time.perf_counter() - started) * 1000:.0f}ms")
+            return audio
         if getattr(provider, "type", "deepgram") == "cartesia":
             from app.voice.preview_synth import synthesize_phone_audio
             try:
@@ -169,6 +180,35 @@ class GreetingAudioCache:
         await asyncio.to_thread(self._persist, key, audio)
         logger.info(f"[GreetingCache] rendered {len(audio) / 8000.0:.1f}s greeting in {(time.perf_counter() - started) * 1000:.0f}ms")
         return audio
+
+    @staticmethod
+    async def _render_indic(text: str, provider: Any, org_id: Optional[str]) -> Optional[bytes]:
+        """Greeting audio for an organization whose voice runs on the Indic provider (its own key, 8 kHz mu-law)."""
+        from app.models.voice_credentials import VoiceCredentialsMissing
+        from app.voice_stack.resolver import resolve_voice_profile
+        try:
+            profile = await resolve_voice_profile(org_id)
+        except VoiceCredentialsMissing:
+            return None
+        key = (getattr(profile, "indic_key", None) or "").strip()
+        if not key:
+            return None
+        from app.providers.sarvam.tts import SarvamStreamingTTS
+        speed = getattr(provider, "speed", 1.0)
+        tts = SarvamStreamingTTS(
+            key, voice=provider.voice["id"], language=provider.language or "gu-IN",
+            model=provider.model or "bulbul:v4-flash",
+            pace=float(speed) if isinstance(speed, (int, float)) and 0.5 <= float(speed) <= 2.0 else 1.0,
+        )
+        try:
+            chunks = [c async for c in tts.speak(text, context_id="greeting")]
+        except Exception as e:  # noqa: BLE001
+            logger.warning(f"[GreetingCache] render failed ({type(e).__name__})")
+            return None
+        finally:
+            await tts.close()
+        audio = b"".join(chunks)
+        return audio if len(audio) >= MIN_AUDIO_BYTES else None
 
     # ── dial-time warm-up ───────────────────────────────────────────────────
     def prewarm(self, agent_config: Any, prospect_name: str = "", direction: str = "outbound",

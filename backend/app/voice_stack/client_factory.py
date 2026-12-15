@@ -11,6 +11,7 @@ from app.providers.deepgram.voice_agent import DeepgramVoiceAgentClient
 from app.voice_stack.protocol import VoiceClientProtocol
 from app.voice_stack.registry import is_cartesia_voice
 from app.voice_stack.resolver import resolve_voice_profile
+from app.voice_stack.stack import indic_active, stack_ready
 
 logger = logging.getLogger(__name__)
 
@@ -22,7 +23,10 @@ BLOCKED_OUTCOME = "BLOCKED_MODEL_SETUP"
 
 
 def _pipeline_ready(profile: ResolvedVoiceProfile) -> bool:
-    """The custom pipeline needs the organization's own language model settings."""
+    """The custom pipeline needs a language model: the organization's own settings, or the Indic key when that part
+    runs on the Indic provider."""
+    if indic_active(profile) and profile.stack.llm.provider == "sarvam":
+        return bool((profile.indic_key or "").strip())
     return bool(profile.llm_endpoint and profile.llm_api_key and profile.llm_deployment)
 
 
@@ -55,6 +59,8 @@ def should_use_cartesia_voice_agent(profile: ResolvedVoiceProfile) -> bool:
     - credits_first: the custom pipeline, until its speech credits run low; then the agent.
     An engine that cannot take calls is never chosen, so there is no ping-pong and no call goes to an empty balance.
     """
+    if indic_active(profile):
+        return False  # an Indic stack always runs on the custom pipeline
     if not _agent_possible(profile):
         return False
     if getattr(profile, "credit_priority", "credits_first") == "voice_agent_first":
@@ -71,6 +77,8 @@ def economy_blocked_reason(profile: ResolvedVoiceProfile) -> Optional[str]:
     (MODEL_SETUP_INCOMPLETE) or both balances empty (BALANCE_EXHAUSTED); None when at least one engine can run."""
     if getattr(profile, "voice_engine", "managed") != "custom":
         return None
+    if indic_active(profile):
+        return None if (stack_ready(profile) and _pipeline_ready(profile)) else MODEL_SETUP_INCOMPLETE
     voice_access = getattr(profile, "voice_access", "both")
     has_tts_key = bool(getattr(profile, "tts_key", None))
     if voice_access in ("cartesia", "both") and not has_tts_key:
@@ -134,17 +142,12 @@ async def build_voice_client(
             getattr(profile, "tts_credits_remaining", None),
         )
         return CartesiaVoiceAgentClient(api_key=profile.tts_key, **callbacks)
-    if not profile.engine_key:
+    if not profile.has_voice_engine:
         raise VoiceCredentialsMissing(_NOT_CONFIGURED)
     if engine == "custom":
         if not _python_supports_economy():
             logger.warning("Economy engine needs Python 3.11 or newer; using Standard engine")
-        elif (
-            profile.custom_pipeline_allowed
-            and profile.llm_endpoint
-            and profile.llm_api_key
-            and profile.llm_deployment
-        ):
+        elif profile.custom_pipeline_allowed and _pipeline_ready(profile):
             from app.providers.pipeline.client import PipelineVoiceClient
 
             return PipelineVoiceClient(profile=profile, **callbacks)

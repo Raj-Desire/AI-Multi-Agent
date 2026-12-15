@@ -3,7 +3,7 @@ from typing import Any, Dict, List, Literal, Optional, Type, TypeVar
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from app.models.voice_credentials import DEFAULT_LLM_API_VERSION
+from app.models.voice_credentials import DEFAULT_LLM_API_VERSION, VoiceStack
 from app.core.validation import parse_body_without_echo
 from app.core.dependencies import require_admin, require_superadmin
 from app.repositories.user_repository import UserRepository
@@ -39,6 +39,9 @@ class SuperadminProfilePayload(BaseModel):
     llm_api_key: Optional[str] = Field(None, repr=False, max_length=500)
     llm_deployment: Optional[str] = Field(None, max_length=200)
     llm_api_version: Optional[str] = Field(None, max_length=50)
+    # Per-part provider choice (Economy plan only) and the key for the parts that use the Indic provider.
+    stack: Optional[VoiceStack] = None
+    indic_key: Optional[str] = Field(None, repr=False, max_length=500)
 
 
 _parse_body = parse_body_without_echo
@@ -67,6 +70,8 @@ def _legacy_view() -> Dict[str, Any]:
         "engine": _empty_slot(),
         "tts": _empty_slot(),
         "llm": _empty_llm(),
+        "indic": _empty_slot(),
+        "stack": None,
     }
 
 
@@ -81,6 +86,10 @@ async def _profile(repo: VoiceCredentialsRepository, service: VoiceCredentialsSe
 
 def _org_safe(view: Dict[str, Any]) -> Dict[str, Any]:
     """Organization admins only learn whether the language model is set up and verified, never any detail."""
+    stack = view.pop("stack", None) or {}
+    view.pop("indic", None)
+    # Vendor-neutral: only whether this organization's agents can pick from the Indic voice list.
+    view["indic_voice"] = bool(view.get("voice_engine") == "custom" and (stack.get("tts") or {}).get("provider") == "sarvam")
     llm = view.pop("llm", None) or _empty_llm()
     view["llm_configured"] = bool(llm["configured"])
     view["llm_verified"] = bool(llm["configured"]) and llm["status"] == "valid"
@@ -122,7 +131,10 @@ async def put_profile(
     service: VoiceCredentialsService = Depends(get_voice_service),
 ):
     body = await _parse_body(request, SuperadminProfilePayload)
-    view = await service.save(org_id, actor_id=user["id"], **body.model_dump())
+    try:
+        view = await service.save(org_id, actor_id=user["id"], **{**body.model_dump(), "stack": body.stack})
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=str(exc))
     return {"organization_id": org_id, "configured": True, **view}
 
 
@@ -183,7 +195,7 @@ async def import_platform(
 @superadmin_router.delete("/{org_id}/keys/{slot}")
 async def delete_key(
     org_id: str,
-    slot: Literal["engine", "tts"],
+    slot: Literal["engine", "tts", "indic"],
     user: Dict[str, Any] = Depends(require_superadmin),
     service: VoiceCredentialsService = Depends(get_voice_service),
 ):

@@ -1360,7 +1360,7 @@ async def run_voice_stream(websocket: WebSocket, provider: TelephonyProvider):
                 # Voice keys come from the organization's resolved profile; none usable means the call ends here.
                 try:
                     voice_profile = await resolve_voice_profile(org_id)
-                    if not voice_profile.engine_key:
+                    if not voice_profile.has_voice_engine:
                         raise VoiceCredentialsMissing("Voice engine is not configured for this organization")
                 except VoiceCredentialsMissing as vc_err:
                     logger.error("[VoiceGateway] Voice credentials missing for this organization; ending call")

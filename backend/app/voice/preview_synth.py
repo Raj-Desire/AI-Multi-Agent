@@ -180,3 +180,24 @@ async def synthesize_sonic_preview(text: str, voice_id: str, language: Optional[
             last_error = e
             logger.warning(f"[PreviewSynth] attempt {attempt + 1}/{attempts} failed: {e}")
     raise last_error  # type: ignore[misc]
+
+
+def _mulaw_table() -> list:
+    table = []
+    for b in range(256):
+        u = ~b & 0xFF
+        sign, exp, mant = u & 0x80, (u >> 4) & 0x07, u & 0x0F
+        sample = ((mant << 3) + 0x84) << exp
+        sample -= 0x84
+        table.append(-sample if sign else sample)
+    return table
+
+
+_MULAW = _mulaw_table()
+
+
+def mulaw_to_wav(mulaw: bytes, sample_rate: int = 8000) -> bytes:
+    """8 kHz mu-law (phone audio) as a browser-playable 16-bit PCM WAV."""
+    import struct
+    pcm = struct.pack(f"<{len(mulaw)}h", *(_MULAW[b] for b in mulaw))
+    return pcm_to_wav(pcm, sample_rate)

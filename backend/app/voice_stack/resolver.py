@@ -50,6 +50,13 @@ def platform_keys() -> Tuple[str, str]:
     )
 
 
+def _indic_fields(creds: VoiceCredentials) -> dict:
+    """The organization's per-part provider choice and its decrypted key; nothing when no part uses the Indic provider."""
+    if creds.stack is None or not creds.stack.uses_indic:
+        return {}
+    return {"stack": creds.stack, "indic_key": _slot_key(creds.indic) or None}
+
+
 def custom_pipeline_default_enabled() -> bool:
     """Platform default for organizations without a credentials document, read at call time."""
     return (os.getenv("CUSTOM_PIPELINE_DEFAULT_ENABLED") or "").strip().lower() in ("1", "true", "yes", "on")
@@ -65,6 +72,7 @@ class VoiceCredentialResolver:
         custom_allowed: Optional[bool] = None,
         llm: Optional[dict] = None,
         voice_access: str = "both",
+        indic: Optional[dict] = None,
     ) -> ResolvedVoiceProfile:
         custom = custom_pipeline_default_enabled() if custom_allowed is None else custom_allowed
         from app.voice_stack import cartesia_credit_guard
@@ -82,6 +90,7 @@ class VoiceCredentialResolver:
             custom_pipeline_allowed=custom,
             voice_engine="custom" if custom else "managed",
             **(llm or {}),
+            **(indic or {}),
         )
 
     async def resolve(self, org_id: Optional[str], *, require_tts: bool = True) -> ResolvedVoiceProfile:
@@ -97,14 +106,21 @@ class VoiceCredentialResolver:
                 creds.voice_engine == "custom",
                 _llm_fields(creds),
                 creds.voice_access,
+                _indic_fields(creds),
             )
 
         engine_key = _slot_key(creds.engine)
-        if not engine_key:
+        indic = _indic_fields(creds)
+        # With speech and voice both on the Indic provider the platform engine key is not needed (and nor is a Cartesia key).
+        indic_only = bool(indic) and creds.stack.stt.provider == "sarvam" and creds.stack.tts.provider == "sarvam"
+        if not engine_key and not indic_only:
             raise VoiceCredentialsMissing(_NOT_CONFIGURED)
         tts_key = _slot_key(creds.tts) or None
         # Standard (managed) uses Deepgram's built-in Cartesia integration, so only Economy + Cartesia needs a Cartesia key.
-        needs_tts_key = creds.voice_engine == "custom" and creds.voice_access in ("cartesia", "both")
+        needs_tts_key = (
+            creds.voice_engine == "custom" and creds.voice_access in ("cartesia", "both")
+            and not (bool(indic) and creds.stack.tts.provider == "sarvam")
+        )
         if needs_tts_key and require_tts and not tts_key:
             raise VoiceCredentialsMissing(_NOT_CONFIGURED)
         from app.voice_stack import cartesia_credit_guard
@@ -124,6 +140,7 @@ class VoiceCredentialResolver:
             voice_engine=creds.voice_engine,
             credit_priority=getattr(creds, "credit_priority", "credits_first"),
             **_llm_fields(creds),
+            **indic,
         )
 
 

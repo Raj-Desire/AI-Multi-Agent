@@ -19,18 +19,24 @@ export function useCustomPipelineAllowed({ agentOrgId, viewerOrgId, isSuperAdmin
   const crossOrg = !!isSuperAdmin && !!agentOrgId && !!viewerOrgId && agentOrgId !== viewerOrgId;
   const [allowed, setAllowed] = useState(false);
   const [profile, setProfile] = useState<VoiceProfile | null>(null);
+  const [indicVoice, setIndicVoice] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     setAllowed(false);
     setProfile(null);
+    setIndicVoice(false);
     const path = crossOrg ? `/superadmin/voice-profiles/${agentOrgId}` : "/voice-profile";
     fetchApi<any>(path, LIVE)
       .then((p) => {
         if (cancelled || !p) return;
-        if (crossOrg) setAllowed(p.voice_engine === "custom");
+        if (crossOrg) {
+          setAllowed(p.voice_engine === "custom");
+          setIndicVoice(p.voice_engine === "custom" && p.stack?.tts?.provider === "sarvam");
+        }
         else {
           setProfile(p);
+          setIndicVoice(p.indic_voice === true);
           setAllowed(p.custom_pipeline_allowed === true);
         }
       })
@@ -38,5 +44,5 @@ export function useCustomPipelineAllowed({ agentOrgId, viewerOrgId, isSuperAdmin
     return () => { cancelled = true; };
   }, [crossOrg, agentOrgId]);
 
-  return { allowed, profile };
+  return { allowed, profile, indicVoice };
 }
