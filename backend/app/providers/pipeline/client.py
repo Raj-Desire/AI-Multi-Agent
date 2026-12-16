@@ -49,7 +49,7 @@ FILLER_LINE = ""  # no "one moment" line is ever spoken: the caller hears nothin
 LLM_FIRST_TOKEN_TIMEOUT_S = 4.0  # with the silence watchdog, keeps the worst-case silence under 6 s
 UTTERANCE_END_SILENCE_MS = 1000
 DATE_FUNCTION = "parse_birth_date"
-FINAL_WITHOUT_END_S = 0.45   # a final caller result with no end-of-speech flag: wait this long, not the full 1 s UtteranceEnd silence
+FINAL_WITHOUT_END_S = 0.35  # a final caller result with no end-of-speech flag: wait this long, not the full 1 s UtteranceEnd silence
 FIRST_CLAUSE_CHARS = 30      # the first piece of a reply may end at a comma once it is this long, so the voice starts sooner
 VOICE_PREFETCH = 2           # sentences whose voice is made at once: the one playing and the next (the voice service limits concurrent requests)
 _CLIP_END = object()
@@ -157,7 +157,6 @@ class PipelineVoiceClient:
         self._session_id: Optional[str] = None
         self._numerology_state: Dict[str, Any] = {}
         self.is_tool_running: bool = False
-        self.is_agent_thinking: bool = False
         self._knowledge_runner: Optional[Callable[[Any], Awaitable[str]]] = None
 
         self._system_prompt = ""
@@ -187,6 +186,12 @@ class PipelineVoiceClient:
         self._end_timer: Optional[asyncio.Task] = None  # finishes the turn shortly after a final result with no end flag
 
     # ---- protocol properties ----
+    @property
+    def is_agent_thinking(self) -> bool:
+        """True from the moment the caller finishes until the whole reply has been spoken, so the call's silence
+        monitor never counts the agent's own thinking time or the gap between two sentences as caller silence."""
+        return not self._closed and self._agent_active()
+
     @property
     def is_ready(self) -> bool:
         return self._ready and not self._closed
