@@ -14,6 +14,7 @@ import asyncio
 import base64
 import json
 import logging
+import os
 from typing import Awaitable, Callable, List, Optional
 from urllib.parse import urlencode
 
@@ -28,6 +29,57 @@ STT_URL = "wss://api.sarvam.ai/speech-to-text-realtime/ws"
 # 300 ms measured about 0.25 s faster than 500 ms with no split turns; 200 ms split a caller's mid-sentence pause.
 DEFAULT_SILENCE_MS = 300
 _MAX_FRAME_BYTES = 8000  # service cap is 500 ms (4000 bytes at 8 kHz mu-law is already 500 ms); stay well under 16 KB
+
+
+def _mulaw_decode_table() -> List[int]:
+    table = []
+    for byte in range(256):
+        u = ~byte & 0xFF
+        sample = (((u & 0x0F) << 3) + 0x84) << ((u >> 4) & 0x07)
+        sample -= 0x84
+        table.append(-sample if u & 0x80 else sample)
+    return table
+
+
+_PCM = _mulaw_decode_table()
+_SILENCE_BYTE = b"\xff"  # mu-law zero
+
+
+class NoiseGate:
+    """Replaces quiet phone-line audio with silence so line hiss and room noise are never heard as words.
+
+    The recogniser sometimes turns steady low noise into short filler words ("અને", "હા"); with nothing but silence
+    to listen to it stays quiet. Loud audio passes untouched and stays open for `hangover_ms` after the last loud frame,
+    so the soft end of a word is not cut. A threshold of 0 turns the gate off."""
+
+    def __init__(self, threshold: int, hangover_ms: int = 400):
+        self._threshold = threshold
+        self._hangover_ms = hangover_ms
+        self._hang_ms = 0.0
+        self.frames = 0
+        self.silenced = 0
+
+    def apply(self, chunk: bytes) -> bytes:
+        if self._threshold <= 0 or not chunk:
+            return chunk
+        self.frames += 1
+        level = sum(abs(_PCM[b]) for b in chunk) / len(chunk)
+        ms = len(chunk) / 8.0  # 8 kHz, one byte per sample
+        if level >= self._threshold:
+            self._hang_ms = float(self._hangover_ms)
+            return chunk
+        if self._hang_ms > 0:
+            self._hang_ms -= ms
+            return chunk
+        self.silenced += 1
+        return _SILENCE_BYTE * len(chunk)
+
+
+def _gate_threshold() -> int:
+    try:
+        return int(os.getenv("INDIC_STT_NOISE_GATE", "200"))
+    except ValueError:
+        return 200
 
 
 class SarvamStreamingSTT(StreamingSTT):
@@ -66,6 +118,7 @@ class SarvamStreamingSTT(StreamingSTT):
             keyterms=None,  # keyterm biasing is not wired yet
         )
         self._stream_type = stream_type
+        self._gate = NoiseGate(_gate_threshold())
 
     def _full_url(self) -> str:
         params = [
@@ -95,6 +148,7 @@ class SarvamStreamingSTT(StreamingSTT):
     async def send_audio(self, chunk: bytes) -> None:
         if self._closing or self._lost:
             return
+        chunk = self._gate.apply(chunk)
         if self._reconnecting or self._ws is None:
             self._pending.append(chunk)
             self._pending_bytes += len(chunk)
@@ -144,6 +198,8 @@ class SarvamStreamingSTT(StreamingSTT):
 
     async def close(self) -> None:
         self._closing = True
+        if self._gate.frames:
+            logger.info("[Listening] quiet audio replaced with silence: %d of %d frames", self._gate.silenced, self._gate.frames)
         me = asyncio.current_task()
         ws, self._ws = self._ws, None
         tasks = [t for t in (self._keepalive_task, self._reconnect_task, self._recv_task) if t and t is not me]
