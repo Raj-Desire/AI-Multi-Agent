@@ -63,6 +63,11 @@ class AddCampaignMembersRequest(BaseModel):
     prospect_selection: ProspectSelectionFilter
 
 
+class RetryRemainingRequest(BaseModel):
+    schedule: CampaignSchedule
+    include_failed: bool = True
+
+
 class CampaignResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

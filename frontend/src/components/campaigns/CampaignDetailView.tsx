@@ -312,6 +312,26 @@ export function CampaignDetailView({
   // Confirmation modal state
   const [showStopConfirmModal, setShowStopConfirmModal] = useState<boolean>(false);
   const [showScheduleEditor, setShowScheduleEditor] = useState<boolean>(false);
+  const [showRetryScheduleModal, setShowRetryScheduleModal] = useState<boolean>(false);
+  const [costEstimate, setCostEstimate] = useState<{
+    voip_count: number;
+    mobile_count: number;
+    landline_count: number;
+    other_count: number;
+    avg_per_min: number;
+    estimated_1min_total: number;
+    currency: string;
+    pricing_source: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (activeTab !== "settings" || costEstimate) return;
+    fetchApi<{ summary: any }>(`/campaigns/${campaignId}/cost-estimate`, LIVE)
+      .then((res) => {
+        if (res?.summary) setCostEstimate(res.summary);
+      })
+      .catch(() => {});
+  }, [activeTab, campaignId, costEstimate]);
 
   const handleStop = () => {
     setShowStopConfirmModal(true);
@@ -391,6 +411,11 @@ export function CampaignDetailView({
     completion_rate: 0,
     avg_duration_seconds: 0,
   };
+
+  const remainingRetryCount = Math.max(
+    0,
+    (stats.total_prospects || 0) - (stats.completed || 0) - (stats.dnc || 0) - (stats.calling || 0)
+  );
 
   const getCampaignStatusBadge = (status: string) => {
     switch (status) {
@@ -496,14 +521,11 @@ export function CampaignDetailView({
     }
   };
 
-  const formatFriendlyOutcome = (outcome?: string | null, duration?: number): string => {
+  const formatFriendlyOutcome = (outcome?: string | null, _duration?: number): string => {
     if (!outcome) return "—";
     const raw = outcome.trim().toLowerCase().replace(/[-_]/g, " ");
 
-    if (duration && duration > 0 && (raw.includes("no answer") || raw.includes("not answer") || raw.includes("unanswered"))) {
-      return "Asked Details";
-    }
-
+    if (raw.includes("not interested")) return "Not Interested";
     if (raw.includes("converted") || raw.includes("meeting") || raw.includes("qualified") || raw.includes("highly") || raw.includes("warm") || raw.includes("interested")) {
       return "Interested";
     }
@@ -511,7 +533,6 @@ export function CampaignDetailView({
     if (raw.includes("information") || raw.includes("info") || raw.includes("asked")) return "Asked Details";
     if (raw.includes("follow up") || raw.includes("followup") || raw.includes("follow")) return "Follow-up";
     if (raw.includes("do not") || raw.includes("dnc")) return "Do Not Call";
-    if (raw.includes("not interested")) return "Not Interested";
     if (raw.includes("no answer") || raw.includes("not answer") || raw.includes("unanswered")) return "No Answer";
     if (raw.includes("voicemail") || raw.includes("machine")) return "Voicemail";
     if (raw.includes("busy")) return "Busy";
@@ -522,14 +543,13 @@ export function CampaignDetailView({
     return outcome.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
   };
 
-  const getFriendlyOutcomeClass = (outcome?: string | null, duration?: number): string => {
+  const getFriendlyOutcomeClass = (outcome?: string | null, _duration?: number): string => {
     if (!outcome) return "bg-[var(--color-surface-muted)] text-[var(--color-muted)] border-[var(--color-border)]";
     const raw = outcome.trim().toLowerCase().replace(/[-_]/g, " ");
 
-    if (duration && duration > 0 && (raw.includes("no answer") || raw.includes("not answer") || raw.includes("unanswered"))) {
-      return "bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300 border-blue-300 dark:border-blue-800";
+    if (raw.includes("not interested") || raw.includes("dnc") || raw.includes("do not") || raw.includes("failed")) {
+      return "bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300 border-rose-300 dark:border-rose-800";
     }
-
     if (raw.includes("converted") || raw.includes("meeting") || raw.includes("qualified") || raw.includes("highly") || raw.includes("warm") || raw.includes("interested")) {
       return "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800";
     }
@@ -539,11 +559,8 @@ export function CampaignDetailView({
     if (raw.includes("info") || raw.includes("asked") || raw.includes("follow")) {
       return "bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300 border-blue-300 dark:border-blue-800";
     }
-    if (raw.includes("no answer") || raw.includes("busy") || raw.includes("voicemail")) {
+    if (raw.includes("no answer") || raw.includes("not answer") || raw.includes("unanswered") || raw.includes("busy") || raw.includes("voicemail")) {
       return "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300 border-amber-300 dark:border-amber-800";
-    }
-    if (raw.includes("not") || raw.includes("dnc") || raw.includes("failed")) {
-      return "bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300 border-rose-300 dark:border-rose-800";
     }
     return "bg-slate-50 text-slate-700 dark:bg-slate-900 dark:text-slate-300 border-slate-300 dark:border-slate-700";
   };
@@ -693,93 +710,140 @@ export function CampaignDetailView({
               </Button>
             </>
           )}
+
+          {(campaign.status === "completed" || campaign.status === "stopped" || campaign.status === "paused") && remainingRetryCount > 0 && (
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => setShowRetryScheduleModal(true)}
+              disabled={isActionLoading}
+              className="inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+              <span>Retry Remaining ({remainingRetryCount})</span>
+            </Button>
+          )}
         </div>
       </div>
 
       {/* Timezone Live Clock Banner */}
-      <TimezoneLiveClock schedule={campaign.schedule} />
+      <TimezoneLiveClock schedule={campaign.schedule} campaignStatus={campaign.status} />
 
       {/* Real-Time Operational KPI Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5">
         {/* Total Audience */}
-        <div className="p-3 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl shadow-2xs">
+        <button
+          type="button"
+          onClick={() => { setActiveTab("queue"); setMemberStatusFilter("all"); setMemberPage(1); }}
+          className="text-left p-3 bg-[var(--color-surface)] border border-[var(--color-border)] hover:border-[var(--color-primary)]/40 rounded-xl shadow-2xs transition-colors cursor-pointer"
+        >
           <div className="flex items-center justify-between text-[11px] text-[var(--color-muted)]">
             <span>Total Prospects</span>
             <Users className="w-3.5 h-3.5 text-[var(--color-primary)]" />
           </div>
           <p className="text-xl font-bold text-[var(--color-heading)] mt-1">{stats.total_prospects}</p>
           <span className="text-[10px] text-[var(--color-muted)]">Campaign audience</span>
-        </div>
+        </button>
 
         {/* Queued */}
-        <div className="p-3 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl shadow-2xs">
+        <button
+          type="button"
+          onClick={() => { setActiveTab("queue"); setMemberStatusFilter("queued"); setMemberPage(1); }}
+          className="text-left p-3 bg-[var(--color-surface)] border border-[var(--color-border)] hover:border-blue-400/50 rounded-xl shadow-2xs transition-colors cursor-pointer"
+        >
           <div className="flex items-center justify-between text-[11px] text-[var(--color-muted)]">
             <span>Queued</span>
             <Clock className="w-3.5 h-3.5 text-blue-500" />
           </div>
           <p className="text-xl font-bold text-blue-600 dark:text-blue-400 mt-1">{stats.queued}</p>
           <span className="text-[10px] text-[var(--color-muted)]">Waiting in line</span>
-        </div>
+        </button>
 
         {/* In-Flight (Calling) */}
-        <div className="p-3 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl shadow-2xs">
+        <button
+          type="button"
+          onClick={() => { setActiveTab("queue"); setMemberStatusFilter("calling"); setMemberPage(1); }}
+          className="text-left p-3 bg-[var(--color-surface)] border border-[var(--color-border)] hover:border-emerald-400/50 rounded-xl shadow-2xs transition-colors cursor-pointer"
+        >
           <div className="flex items-center justify-between text-[11px] text-[var(--color-muted)]">
             <span>Calling (Live)</span>
             <PhoneOutgoing className="w-3.5 h-3.5 text-emerald-500 animate-pulse" />
           </div>
           <p className="text-xl font-bold text-emerald-600 dark:text-emerald-400 mt-1">{stats.calling}</p>
           <span className="text-[10px] text-[var(--color-muted)]">{campaign.calling_config.max_concurrent_calls} max lines</span>
-        </div>
+        </button>
 
         {/* Connected */}
-        <div className="p-3 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl shadow-2xs">
+        <button
+          type="button"
+          onClick={() => { setActiveTab("queue"); setMemberStatusFilter("connected"); setMemberPage(1); }}
+          className="text-left p-3 bg-[var(--color-surface)] border border-[var(--color-border)] hover:border-emerald-400/50 rounded-xl shadow-2xs transition-colors cursor-pointer"
+        >
           <div className="flex items-center justify-between text-[11px] text-[var(--color-muted)]">
             <span>Connected</span>
             <PhoneForwarded className="w-3.5 h-3.5 text-emerald-500" />
           </div>
           <p className="text-xl font-bold text-emerald-600 dark:text-emerald-400 mt-1">{stats.connected}</p>
           <span className="text-[10px] text-[var(--color-muted)]">{stats.connection_rate}% pickup rate</span>
-        </div>
+        </button>
 
         {/* Interested Leads */}
-        <div className="p-3 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl shadow-2xs">
+        <button
+          type="button"
+          onClick={() => { setActiveTab("queue"); setMemberStatusFilter("interested"); setMemberPage(1); }}
+          className="text-left p-3 bg-[var(--color-surface)] border border-[var(--color-border)] hover:border-[var(--color-primary)]/40 rounded-xl shadow-2xs transition-colors cursor-pointer"
+        >
           <div className="flex items-center justify-between text-[11px] text-[var(--color-muted)]">
             <span>Interested</span>
             <Flame className="w-3.5 h-3.5 text-[var(--color-primary)]" />
           </div>
           <p className="text-xl font-bold text-[var(--color-primary)] mt-1">{stats.interested}</p>
           <span className="text-[10px] text-[var(--color-muted)]">{stats.warm_interested || 0} warm leads</span>
-        </div>
+        </button>
 
         {/* Callback Requested */}
-        <div className="p-3 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl shadow-2xs">
+        <button
+          type="button"
+          onClick={() => { setActiveTab("queue"); setMemberStatusFilter("callbacks"); setMemberPage(1); }}
+          className="text-left p-3 bg-[var(--color-surface)] border border-[var(--color-border)] hover:border-purple-400/50 rounded-xl shadow-2xs transition-colors cursor-pointer"
+        >
           <div className="flex items-center justify-between text-[11px] text-[var(--color-muted)]">
             <span>Callbacks</span>
             <RotateCcw className="w-3.5 h-3.5 text-purple-500" />
           </div>
           <p className="text-xl font-bold text-purple-600 dark:text-purple-400 mt-1">{stats.callbacks}</p>
           <span className="text-[10px] text-[var(--color-muted)]">Scheduled calls</span>
-        </div>
+        </button>
 
         {/* No Answer / Timeout */}
-        <div className="p-3 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl shadow-2xs">
+        <button
+          type="button"
+          onClick={() => { setActiveTab("queue"); setMemberStatusFilter("no_answer"); setMemberPage(1); }}
+          className="text-left p-3 bg-[var(--color-surface)] border border-[var(--color-border)] hover:border-amber-400/50 rounded-xl shadow-2xs transition-colors cursor-pointer"
+        >
           <div className="flex items-center justify-between text-[11px] text-[var(--color-muted)]">
             <span>No Answer</span>
             <PhoneMissed className="w-3.5 h-3.5 text-amber-500" />
           </div>
           <p className="text-xl font-bold text-amber-600 dark:text-amber-400 mt-1">{stats.no_answer}</p>
-          <span className="text-[10px] text-[var(--color-muted)]">Eligible for retry</span>
-        </div>
+          <span className="text-[10px] text-[var(--color-muted)]">
+            {campaign.status === "completed" || campaign.status === "stopped" ? "Not answered" : "Eligible for retry"}
+          </span>
+        </button>
 
         {/* Failed / DNC */}
-        <div className="p-3 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl shadow-2xs">
+        <button
+          type="button"
+          onClick={() => { setActiveTab("queue"); setMemberStatusFilter("failed"); setMemberPage(1); }}
+          className="text-left p-3 bg-[var(--color-surface)] border border-[var(--color-border)] hover:border-rose-400/50 rounded-xl shadow-2xs transition-colors cursor-pointer"
+        >
           <div className="flex items-center justify-between text-[11px] text-[var(--color-muted)]">
             <span>Failed / DNC</span>
             <UserX className="w-3.5 h-3.5 text-rose-500" />
           </div>
           <p className="text-xl font-bold text-rose-600 dark:text-rose-400 mt-1">{stats.failed + stats.dnc}</p>
           <span className="text-[10px] text-[var(--color-muted)]">{stats.dnc} DNC blocked</span>
-        </div>
+        </button>
       </div>
 
       {/* Progress Bar with Breakdown */}
@@ -788,7 +852,7 @@ export function CampaignDetailView({
           <div className="flex items-center gap-2">
             <span className="font-bold text-[var(--color-heading)]">Campaign Progress</span>
             <span className="text-[var(--color-muted)]">
-              ({stats.completed + stats.failed + stats.dnc} of {stats.total_prospects} finished)
+              ({Math.max(0, stats.total_prospects - (stats.queued || 0) - (stats.calling || 0) - (stats.retrying || 0))} of {stats.total_prospects} finished)
             </span>
           </div>
           <span className="font-extrabold text-[var(--color-primary)] text-sm">{stats.completion_rate}%</span>
@@ -952,21 +1016,34 @@ export function CampaignDetailView({
         <div className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-              {["all", "queued", "calling", "retrying", "unanswered", "completed", "failed", "skipped_dnc"].map((st) => (
+              {[
+                { key: "all", label: "All" },
+                { key: "queued", label: "Queued" },
+                { key: "calling", label: "Calling" },
+                { key: "retrying", label: "Retrying" },
+                { key: "connected", label: "Connected" },
+                { key: "interested", label: "Interested" },
+                { key: "callbacks", label: "Callbacks" },
+                { key: "no_answer", label: "No Answer" },
+                { key: "voicemail_busy", label: "Voicemail / Busy" },
+                { key: "completed", label: "Completed" },
+                { key: "failed", label: "Failed" },
+                { key: "skipped_dnc", label: "DNC Blocked" },
+              ].map(({ key, label }) => (
                 <button
-                  key={st}
+                  key={key}
                   type="button"
                   onClick={() => {
-                    setMemberStatusFilter(st);
+                    setMemberStatusFilter(key);
                     setMemberPage(1);
                   }}
-                  className={`px-2.5 py-1 rounded text-xs capitalize cursor-pointer font-medium transition-all whitespace-nowrap inline-flex items-center ${
-                    memberStatusFilter === st
+                  className={`px-2.5 py-1 rounded text-xs cursor-pointer font-medium transition-all whitespace-nowrap inline-flex items-center ${
+                    memberStatusFilter === key
                       ? "bg-[var(--color-primary-subtle,rgba(59,130,246,0.1))] text-[var(--color-primary)] font-bold border border-[var(--color-primary)]/30"
                       : "bg-[var(--color-surface)] text-[var(--color-muted)] border border-[var(--color-border)] hover:bg-[var(--color-surface-muted)]"
                   }`}
                 >
-                  <span>{st.replace("_", " ")}</span>
+                  <span>{label}</span>
                 </button>
               ))}
             </div>
@@ -1108,6 +1185,28 @@ export function CampaignDetailView({
               </div>
             </div>
           </div>
+
+          {costEstimate && (
+            <div className="p-4 bg-[var(--color-surface-muted)] rounded-xl border border-[var(--color-border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <span className="font-bold text-[var(--color-heading)] block text-xs">Audience Line Types & Estimated PSTN Cost</span>
+                <p className="text-[11px] text-[var(--color-muted)]">
+                  VoIP: <strong className="text-emerald-600">{costEstimate.voip_count}</strong> •{" "}
+                  Mobile: <strong className="text-amber-600">{costEstimate.mobile_count}</strong> •{" "}
+                  Local: <strong className="text-blue-600">{costEstimate.landline_count}</strong>
+                  {costEstimate.other_count > 0 ? ` • Other: ${costEstimate.other_count}` : ""}
+                </p>
+              </div>
+              <div className="text-left sm:text-right">
+                <span className="text-xs font-bold text-[var(--color-heading)]">
+                  ~${costEstimate.avg_per_min.toFixed(3)}/min avg
+                </span>
+                <span className="block text-[10px] text-[var(--color-muted)]">
+                  Est. 1-min/contact total: ${costEstimate.estimated_1min_total.toFixed(2)} {costEstimate.currency}
+                </span>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -1299,6 +1398,28 @@ export function CampaignDetailView({
               </p>
             </div>
           </div>
+
+          {costEstimate && (
+            <div className="p-4 bg-[var(--color-surface-muted)] rounded-xl border border-[var(--color-border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <span className="font-bold text-[var(--color-heading)] block text-xs">Audience Line Types & Estimated PSTN Cost</span>
+                <p className="text-[11px] text-[var(--color-muted)]">
+                  VoIP: <strong className="text-emerald-600">{costEstimate.voip_count}</strong> •{" "}
+                  Mobile: <strong className="text-amber-600">{costEstimate.mobile_count}</strong> •{" "}
+                  Local: <strong className="text-blue-600">{costEstimate.landline_count}</strong>
+                  {costEstimate.other_count > 0 ? ` • Other: ${costEstimate.other_count}` : ""}
+                </p>
+              </div>
+              <div className="text-left sm:text-right">
+                <span className="text-xs font-bold text-[var(--color-heading)]">
+                  ~${costEstimate.avg_per_min.toFixed(3)}/min avg
+                </span>
+                <span className="block text-[10px] text-[var(--color-muted)]">
+                  Est. 1-min/contact total: ${costEstimate.estimated_1min_total.toFixed(2)} {costEstimate.currency}
+                </span>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -1307,6 +1428,19 @@ export function CampaignDetailView({
         schedule={campaign.schedule}
         isOpen={showScheduleEditor}
         onClose={() => setShowScheduleEditor(false)}
+        onSaved={(updated) => {
+          setCampaign(updated);
+          loadCampaignData(true);
+        }}
+      />
+
+      <CampaignScheduleEditor
+        campaignId={campaignId}
+        schedule={campaign.schedule}
+        isOpen={showRetryScheduleModal}
+        onClose={() => setShowRetryScheduleModal(false)}
+        mode="retry"
+        remainingCount={remainingRetryCount}
         onSaved={(updated) => {
           setCampaign(updated);
           loadCampaignData(true);

@@ -271,10 +271,14 @@ class ProspectService:
             p.status = req.status
         if req.source is not None:
             p.source = req.source
-        if req.group_name is not None:
-            p.group_name = req.group_name.strip() if req.group_name and req.group_name.strip() else None
         if req.tags is not None:
             p.tags = [t.strip() for t in req.tags if t.strip()]
+        if req.group_name is not None:
+            old_group = (p.group_name or "").strip().lower()
+            new_group = req.group_name.strip() if req.group_name and req.group_name.strip() else None
+            if old_group and (not new_group or new_group.lower() != old_group) and p.tags:
+                p.tags = [t for t in p.tags if (t or "").strip().lower() != old_group]
+            p.group_name = new_group
         if req.notes is not None:
             p.notes = req.notes.strip() if req.notes else None
         if req.assigned_owner is not None:
@@ -760,13 +764,14 @@ class ProspectService:
         3. 'delete_contacts': Permanently deletes contacts belonging to the group.
         """
         clean_group = group_name.strip()
+        clean_group_lower = clean_group.lower()
         clean_target = target_group_name.strip() if target_group_name and target_group_name.strip() else None
 
         all_prospects, _ = await self.repo.list_by_org(ctx.organization_id, page=1, page_size=10000)
         matching = [
             p for p in all_prospects
-            if (p.group_name and p.group_name.strip() == clean_group)
-            or any(str(t).strip() == clean_group for t in (p.tags or []))
+            if (p.group_name and p.group_name.strip().lower() == clean_group_lower)
+            or (not (p.group_name and p.group_name.strip()) and any(str(t).strip().lower() == clean_group_lower for t in (p.tags or [])))
         ]
 
         affected_count = len(matching)
@@ -785,10 +790,7 @@ class ProspectService:
         elif action == "move":
             for p in matching:
                 p.group_name = clean_target
-                new_tags = [t for t in (p.tags or []) if str(t).strip() != clean_group]
-                if clean_target and clean_target not in new_tags:
-                    new_tags.append(clean_target)
-                p.tags = new_tags
+                p.tags = [t for t in (p.tags or []) if str(t).strip().lower() != clean_group_lower]
                 p.updated_at = datetime.now(timezone.utc)
                 p.updated_by = ctx.email
                 await self.repo.save(p)
@@ -801,9 +803,9 @@ class ProspectService:
 
         else:  # "unassign"
             for p in matching:
-                if p.group_name and p.group_name.strip() == clean_group:
+                if p.group_name and p.group_name.strip().lower() == clean_group_lower:
                     p.group_name = None
-                p.tags = [t for t in (p.tags or []) if str(t).strip() != clean_group]
+                p.tags = [t for t in (p.tags or []) if str(t).strip().lower() != clean_group_lower]
                 p.updated_at = datetime.now(timezone.utc)
                 p.updated_by = ctx.email
                 await self.repo.save(p)

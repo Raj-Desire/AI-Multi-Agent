@@ -13,10 +13,20 @@ interface CampaignScheduleEditorProps {
   isOpen: boolean;
   onClose: () => void;
   onSaved: (updated: Campaign) => void;
+  mode?: "edit" | "retry";
+  remainingCount?: number;
 }
 
-/** Edits a campaign's run dates, daily calling window, calling days and timezone. */
-export function CampaignScheduleEditor({ campaignId, schedule, isOpen, onClose, onSaved }: CampaignScheduleEditorProps) {
+/** Edits a campaign's run dates, daily calling window, calling days and timezone, or retries remaining contacts with a new window. */
+export function CampaignScheduleEditor({
+  campaignId,
+  schedule,
+  isOpen,
+  onClose,
+  onSaved,
+  mode = "edit",
+  remainingCount = 0,
+}: CampaignScheduleEditorProps) {
   const [startDate, setStartDate] = useState<string>("");
   const [endDate, setEndDate] = useState<string>("");
   const [startTime, setStartTime] = useState<string>("09:00");
@@ -65,24 +75,33 @@ export function CampaignScheduleEditor({ campaignId, schedule, isOpen, onClose, 
     }
     setSaving(true);
     try {
-      const updated = await fetchApi<Campaign>(`/campaigns/${campaignId}`, {
-        method: "PUT",
-        body: JSON.stringify({
-          schedule: {
-            start_date: startDate || null,
-            end_date: endDate || null,
-            calling_days: days,
-            calling_start_time: startTime,
-            calling_end_time: endTime,
-            timezone,
-          },
-        }),
-      });
-      toast.success(endDate ? `Schedule saved. Calls stop after ${endDate}.` : "Schedule saved.");
-      onSaved(updated);
-      onClose();
+      const schedulePayload = {
+        start_date: startDate || null,
+        end_date: endDate || null,
+        calling_days: days,
+        calling_start_time: startTime,
+        calling_end_time: endTime,
+        timezone,
+      };
+      if (mode === "retry") {
+        const res = await fetchApi<{ campaign: Campaign; requeued_count: number }>(`/campaigns/${campaignId}/retry-remaining`, {
+          method: "POST",
+          body: JSON.stringify({ schedule: schedulePayload, include_failed: true }),
+        });
+        toast.success(`Re-queued ${res.requeued_count} remaining contact${res.requeued_count === 1 ? "" : "s"} for calling.`);
+        onSaved(res.campaign);
+        onClose();
+      } else {
+        const updated = await fetchApi<Campaign>(`/campaigns/${campaignId}`, {
+          method: "PUT",
+          body: JSON.stringify({ schedule: schedulePayload }),
+        });
+        toast.success(endDate ? `Schedule saved. Calls stop after ${endDate}.` : "Schedule saved.");
+        onSaved(updated);
+        onClose();
+      }
     } catch (err: any) {
-      toast.error(err?.message || "Could not save the schedule.");
+      toast.error(err?.message || (mode === "retry" ? "Could not schedule retry." : "Could not save the schedule."));
     } finally {
       setSaving(false);
     }
@@ -92,8 +111,18 @@ export function CampaignScheduleEditor({ campaignId, schedule, isOpen, onClose, 
     "w-full px-3 py-2 text-xs rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]";
 
   return (
-    <Modal isOpen={isOpen} onClose={() => !saving && onClose()} title="Edit Campaign Schedule" maxWidth="lg">
+    <Modal
+      isOpen={isOpen}
+      onClose={() => !saving && onClose()}
+      title={mode === "retry" ? `Retry ${remainingCount} Remaining Contact${remainingCount === 1 ? "" : "s"}` : "Edit Campaign Schedule"}
+      maxWidth="lg"
+    >
       <div className="space-y-4 text-xs">
+        {mode === "retry" && (
+          <p className="text-[11px] leading-snug text-blue-800 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 rounded-md px-3 py-2">
+            Select a new calling window for the <strong>{remainingCount}</strong> unreached contact{remainingCount === 1 ? "" : "s"}. Completed and DNC-blocked contacts will not be called again, and all new calls will appear directly in this campaign.
+          </p>
+        )}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="space-y-1.5">
             <label className="font-semibold text-[var(--color-heading)]">Start Date</label>
@@ -157,7 +186,9 @@ export function CampaignScheduleEditor({ campaignId, schedule, isOpen, onClose, 
             Cancel
           </Button>
           <Button size="sm" onClick={handleSave} disabled={saving}>
-            {saving ? "Saving..." : "Save Schedule"}
+            {saving
+              ? mode === "retry" ? "Scheduling..." : "Saving..."
+              : mode === "retry" ? `Retry ${remainingCount} Contact${remainingCount === 1 ? "" : "s"}` : "Save Schedule"}
           </Button>
         </div>
       </div>

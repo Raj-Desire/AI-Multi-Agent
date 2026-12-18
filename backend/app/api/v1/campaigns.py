@@ -18,6 +18,7 @@ from app.schemas.campaign import (
     CampaignMemberListResponse,
     CampaignEventResponse,
     CampaignStats,
+    RetryRemainingRequest,
 )
 from app.services.campaign_service import CampaignService
 from app.services.campaign_dialer import campaign_dialer_engine
@@ -271,6 +272,32 @@ async def stop_campaign(
     return ApiResponse.ok(CampaignResponse.model_validate(campaign))
 
 
+@router.post("/{campaign_id}/retry-remaining", response_model=ApiResponse[Dict[str, Any]], dependencies=[Depends(require_permission("campaigns", "update"))])
+async def retry_remaining_contacts(
+    campaign_id: str,
+    payload: RetryRemainingRequest,
+    request: Request,
+    ctx: TenantContext = Depends(get_tenant_context),
+    service: CampaignService = Depends(get_campaign_service)
+):
+    """Re-queues remaining unreached/retryable contacts on the same campaign with a new calling window."""
+    from app.services.credit_service import credit_service
+    auth_check = await credit_service.check_call_authorization(ctx.organization_id)
+    if not auth_check.get("allowed", False):
+        raise HTTPException(
+            status_code=402,
+            detail=auth_check.get("reason", "You have reached your allocated organization calling limit. Please contact your workspace administrator to top up your account.")
+        )
+    from app.voice_stack.client_factory import ensure_org_may_place_calls
+    await ensure_org_may_place_calls(ctx.organization_id)
+    campaign, requeued_count = await service.retry_remaining_contacts(ctx, campaign_id, payload)
+    await log_action(request, ctx, f"re-queued {requeued_count} remaining contacts in campaign '{campaign.name}'")
+    return ApiResponse.ok({
+        "campaign": CampaignResponse.model_validate(campaign),
+        "requeued_count": requeued_count,
+    })
+
+
 @router.get("/{campaign_id}/statistics", response_model=ApiResponse[CampaignStats])
 async def get_campaign_statistics(
     campaign_id: str,
@@ -382,6 +409,23 @@ async def get_campaign_active_calls(
     """Lists currently in-progress active voice calls for this campaign."""
     active_calls = await service.get_active_calls(ctx, campaign_id)
     return ApiResponse.ok(active_calls)
+
+
+@router.get("/{campaign_id}/cost-estimate", response_model=ApiResponse[Dict[str, Any]])
+async def get_campaign_cost_estimate(
+    campaign_id: str,
+    ctx: TenantContext = Depends(get_tenant_context),
+    service: CampaignService = Depends(get_campaign_service)
+):
+    """Returns line-type breakdown (VoIP / Mobile / Local) and estimated per-minute PSTN cost for campaign contacts."""
+    campaign = await service.get_campaign(ctx, campaign_id)
+    members = await service.member_repo.get_all_by_campaign(campaign_id)
+    numbers = [m.normalized_phone or m.phone_number for m in members if (m.normalized_phone or m.phone_number)]
+    caller_number = campaign.calling_config.caller_phone_number if campaign.calling_config else None
+    from app.services.number_pricing_service import NumberPricingService
+    pricing_svc = NumberPricingService(twilio_repo=twilio_repo)
+    result = await pricing_svc.estimate_numbers(ctx.organization_id, numbers, caller_number=caller_number)
+    return ApiResponse.ok(result)
 
 
 @router.post("/{campaign_id}/dial-now", response_model=ApiResponse[Dict[str, Any]], dependencies=[Depends(require_permission("campaigns", "update"))])

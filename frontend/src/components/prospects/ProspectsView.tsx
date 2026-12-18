@@ -86,6 +86,35 @@ export function ProspectsView() {
   const [showBulkGroupModal, setShowBulkGroupModal] = useState(false);
   const [bulkTargetGroup, setBulkTargetGroup] = useState("");
   const [showBulkDeleteModal, setShowBulkDeleteModal] = useState(false);
+  const [showCostEstimateModal, setShowCostEstimateModal] = useState(false);
+  const [isEstimatingCost, setIsEstimatingCost] = useState(false);
+  const [availableCallerNumbers, setAvailableCallerNumbers] = useState<string[]>([]);
+  const [selectedCallerNumber, setSelectedCallerNumber] = useState<string>("");
+  const [estimateTargetNumbers, setEstimateTargetNumbers] = useState<string[]>([]);
+  const [costEstimateData, setCostEstimateData] = useState<{
+    items: Array<{
+      phone_number: string;
+      line_type: string;
+      line_type_label: string;
+      price_per_minute: number;
+      currency: string;
+      carrier_route: string;
+      source: string;
+    }>;
+    summary: {
+      total_numbers: number;
+      voip_count: number;
+      mobile_count: number;
+      landline_count: number;
+      other_count: number;
+      min_per_min: number;
+      max_per_min: number;
+      avg_per_min: number;
+      estimated_1min_total: number;
+      currency: string;
+      pricing_source: string;
+    };
+  } | null>(null);
 
   // Delete Contact Group Modal States
   const [showDeleteGroupModal, setShowDeleteGroupModal] = useState(false);
@@ -1022,6 +1051,56 @@ export function ProspectsView() {
               <Button
                 variant="outline"
                 size="sm"
+                disabled={isEstimatingCost}
+                onClick={async () => {
+                  const selectedNumbers = prospects
+                    .filter((p) => selectedIds.includes(p.id))
+                    .map((p) => p.normalized_phone || p.phone_number)
+                    .filter(Boolean);
+                  if (selectedNumbers.length === 0) {
+                    toast.error("No phone numbers found for selected contacts.");
+                    return;
+                  }
+                  setEstimateTargetNumbers(selectedNumbers);
+                  setIsEstimatingCost(true);
+                  setShowCostEstimateModal(true);
+                  try {
+                    let callerNums = availableCallerNumbers;
+                    let activeCaller = selectedCallerNumber;
+                    if (callerNums.length === 0) {
+                      const [cfg, fetched] = await Promise.all([
+                        fetchApi<{ phone_number?: string } | null>("/twilio/configuration").catch(() => null),
+                        fetchApi<string[]>("/twilio/fetch-numbers", { method: "POST", body: JSON.stringify({}) }).catch(() => []),
+                      ]);
+                      const merged = Array.from(new Set([...(cfg?.phone_number ? [cfg.phone_number] : []), ...(Array.isArray(fetched) ? fetched : [])]));
+                      callerNums = merged;
+                      setAvailableCallerNumbers(merged);
+                      if (!activeCaller && merged.length > 0) {
+                        activeCaller = cfg?.phone_number || merged[0];
+                        setSelectedCallerNumber(activeCaller);
+                      }
+                    }
+                    const res = await fetchApi<any>("/twilio/estimate-numbers", {
+                      method: "POST",
+                      body: JSON.stringify({
+                        phone_numbers: selectedNumbers,
+                        caller_number: activeCaller || undefined,
+                      }),
+                    });
+                    setCostEstimateData(res);
+                  } catch (err: any) {
+                    toast.error(err?.message || "Could not estimate number costs.");
+                    setShowCostEstimateModal(false);
+                  } finally {
+                    setIsEstimatingCost(false);
+                  }
+                }}
+              >
+                {isEstimatingCost ? "Checking..." : "Check Cost / VoIP"}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
                 onClick={() => setShowBulkStatusModal(true)}
                 disabled={!canUpdateContacts}
               >
@@ -1261,6 +1340,124 @@ export function ProspectsView() {
               onClick={handleExecuteBulkGroup}
             >
               Assign to Group
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Number Line-Type & Cost Estimate Modal */}
+      <Modal
+        isOpen={showCostEstimateModal}
+        onClose={() => setShowCostEstimateModal(false)}
+        title="Number Line Type & Call Cost Estimate"
+        maxWidth="lg"
+      >
+        <div className="space-y-4 text-xs text-left">
+          {availableCallerNumbers.length > 0 && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-muted)]">
+              <label className="text-[11px] font-semibold text-[var(--color-heading)] whitespace-nowrap">
+                Call From Number (Origination):
+              </label>
+              <select
+                value={selectedCallerNumber}
+                disabled={isEstimatingCost}
+                onChange={async (e) => {
+                  const nextCaller = e.target.value;
+                  setSelectedCallerNumber(nextCaller);
+                  if (estimateTargetNumbers.length === 0) return;
+                  setIsEstimatingCost(true);
+                  try {
+                    const res = await fetchApi<any>("/twilio/estimate-numbers", {
+                      method: "POST",
+                      body: JSON.stringify({
+                        phone_numbers: estimateTargetNumbers,
+                        caller_number: nextCaller || undefined,
+                      }),
+                    });
+                    setCostEstimateData(res);
+                  } catch (err: any) {
+                    toast.error(err?.message || "Could not re-estimate costs.");
+                  } finally {
+                    setIsEstimatingCost(false);
+                  }
+                }}
+                className="px-2.5 py-1.5 text-xs font-mono rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-heading)]"
+              >
+                {availableCallerNumbers.map((num) => (
+                  <option key={num} value={num}>
+                    {num}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {isEstimatingCost && !costEstimateData ? (
+            <div className="py-8 text-center text-[var(--color-muted)]">Checking line types and carrier rates...</div>
+          ) : costEstimateData ? (
+            <>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div className="p-2.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-muted)]">
+                  <div className="text-[10px] text-[var(--color-muted)]">VoIP</div>
+                  <div className="text-base font-bold text-emerald-600">{costEstimateData.summary.voip_count}</div>
+                </div>
+                <div className="p-2.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-muted)]">
+                  <div className="text-[10px] text-[var(--color-muted)]">Mobile</div>
+                  <div className="text-base font-bold text-amber-600">{costEstimateData.summary.mobile_count}</div>
+                </div>
+                <div className="p-2.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-muted)]">
+                  <div className="text-[10px] text-[var(--color-muted)]">Local / Landline</div>
+                  <div className="text-base font-bold text-blue-600">{costEstimateData.summary.landline_count}</div>
+                </div>
+                <div className="p-2.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-muted)]">
+                  <div className="text-[10px] text-[var(--color-muted)]">Est. 1-min Total</div>
+                  <div className="text-base font-bold text-[var(--color-heading)]">
+                    ${costEstimateData.summary.estimated_1min_total.toFixed(2)} {costEstimateData.summary.currency}
+                  </div>
+                </div>
+              </div>
+
+              <div className="max-h-64 overflow-y-auto border border-[var(--color-border)] rounded-lg">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-[var(--color-surface-muted)] border-b border-[var(--color-border)] text-[var(--color-muted)]">
+                      <th className="py-2 px-3">Phone Number</th>
+                      <th className="py-2 px-3">Type</th>
+                      <th className="py-2 px-3">Route</th>
+                      <th className="py-2 px-3 text-right">Est. / min</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--color-border)]">
+                    {costEstimateData.items.map((item) => (
+                      <tr key={item.phone_number}>
+                        <td className="py-2 px-3 font-mono text-[11px]">{item.phone_number}</td>
+                        <td className="py-2 px-3">
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-semibold border ${
+                            item.line_type === "voip"
+                              ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800"
+                              : item.line_type === "mobile"
+                              ? "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800"
+                              : "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800"
+                          }`}>
+                            {item.line_type_label}
+                          </span>
+                        </td>
+                        <td className="py-2 px-3 text-[var(--color-muted)]">{item.carrier_route}</td>
+                        <td className="py-2 px-3 text-right font-mono font-semibold">${item.price_per_minute.toFixed(4)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <p className="text-[11px] text-[var(--color-muted)]">
+                Shows your account&apos;s live outbound PSTN carrier rate ({costEstimateData.summary.pricing_source === "twilio_pricing_api" ? "exact carrier Pricing API" : costEstimateData.summary.pricing_source === "mixed" ? "partly estimated — some rates are approximate" : "prefix estimate"}). Answered calls &amp; voicemails bill in 1-minute carrier increments. AI Voice Engine (~$0.056/min) is separate.
+              </p>
+            </>
+          ) : null}
+          <div className="flex justify-end pt-2 border-t border-[var(--color-border)]">
+            <Button variant="outline" size="sm" onClick={() => setShowCostEstimateModal(false)}>
+              Close
             </Button>
           </div>
         </div>

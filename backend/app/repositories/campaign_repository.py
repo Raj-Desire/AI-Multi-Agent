@@ -338,11 +338,55 @@ class CampaignMemberRepository:
 
             filtered = all_members
             if status and status.strip() and status.lower() != "all":
-                st = status.strip().lower()
-                filtered = [
-                    m for m in filtered
-                    if str(getattr(m.status, "value", m.status)).lower() == st
-                ]
+                st = status.strip().lower().replace("-", "_").replace(" ", "_")
+
+                def _matches_member_filter(m: CampaignMember) -> bool:
+                    m_st = str(getattr(m.status, "value", m.status)).lower()
+                    raw_out = (m.last_call_outcome or "").lower().replace("-", "_").replace(" ", "_")
+                    non_conn = (
+                        "no_answer", "not_answer", "not_answered", "unanswered",
+                        "busy", "voicemail", "failed", "canceled",
+                        "dnc", "do_not_contact", "do_not_call", "invalid", "invalid_number",
+                    )
+                    has_conn = (not any(w in raw_out for w in non_conn)) and bool(
+                        (m.last_call_duration and m.last_call_duration > 0)
+                        or ("connected" in raw_out)
+                        or ("callback" in raw_out)
+                        or ("follow_up" in raw_out)
+                        or ("asked_details" in raw_out)
+                        or ("information_requested" in raw_out)
+                        or ("transferred" in raw_out)
+                        or ("minimal_engagement" in raw_out)
+                        or ("not_interested" in raw_out)
+                        or (raw_out in ("interested", "warm_interested", "highly_interested", "qualified", "converted", "completed"))
+                    )
+                    if st in ("unanswered", "no_answer"):
+                        return m_st == "unanswered" or (
+                            (not has_conn) and any(w in raw_out for w in ("no_answer", "not_answer", "not_answered", "unanswered"))
+                        )
+                    if st == "failed":
+                        return m_st in ("failed", "skipped_invalid") or (
+                            (not has_conn) and any(w in raw_out for w in ("failed", "canceled", "invalid"))
+                        )
+                    if st in ("skipped_dnc", "dnc"):
+                        return m_st == "skipped_dnc" or raw_out in ("dnc", "do_not_contact", "do_not_call")
+                    if st == "connected":
+                        return has_conn
+                    if st == "interested":
+                        return (
+                            ("warm_interested" in raw_out)
+                            or ("highly_interested" in raw_out)
+                            or ("interested" in raw_out and "not" not in raw_out)
+                            or ("qualified" in raw_out)
+                            or ("converted" in raw_out)
+                        )
+                    if st in ("callbacks", "callback"):
+                        return "callback" in raw_out
+                    if st in ("voicemail_busy", "busy_voicemail"):
+                        return (not has_conn) and ("busy" in raw_out or "voicemail" in raw_out)
+                    return m_st == st
+
+                filtered = [m for m in filtered if _matches_member_filter(m)]
 
             if search and search.strip():
                 s = search.strip().lower()

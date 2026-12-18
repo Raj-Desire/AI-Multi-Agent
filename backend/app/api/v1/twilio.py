@@ -497,3 +497,24 @@ async def _release_live_session(session, call_status: str):
             await CallSessionService(call_repo).finalize_session(session, final_status=call_status)
     except Exception as e:
         print(f"[Twilio Status Webhook] Live session release warning: {e}")
+
+
+class EstimateNumbersRequest(BaseModel):
+    phone_numbers: list[str]
+    caller_number: Optional[str] = None
+
+
+@router.post("/estimate-numbers", response_model=ApiResponse[dict])
+async def estimate_numbers(
+    payload: EstimateNumbersRequest,
+    ctx: TenantContext = Depends(get_tenant_context),
+):
+    """Classifies phone numbers (VoIP / Mobile / Local) and estimates per-minute PSTN cost."""
+    from app.services.number_pricing_service import NumberPricingService
+    svc = NumberPricingService(twilio_repo=twilio_repo)
+    result = await svc.estimate_numbers(
+        ctx.organization_id,
+        payload.phone_numbers[:500],
+        caller_number=payload.caller_number,
+    )
+    return ApiResponse.ok(result)

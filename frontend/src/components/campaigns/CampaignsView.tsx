@@ -540,7 +540,7 @@ export function CampaignsView({ onEditorDirtyChange }: CampaignsViewProps) {
                   <div className="flex items-center justify-between text-xs">
                     <span className="text-[11px] text-[var(--color-muted)]">Progress</span>
                     <span className="font-bold text-[var(--color-heading)]">
-                      {stats.completion_rate}% ({stats.completed}/{stats.total_prospects})
+                      {stats.completion_rate}% ({Math.max(0, stats.total_prospects - (stats.queued || 0) - (stats.calling || 0) - (stats.retrying || 0))}/{stats.total_prospects})
                     </span>
                   </div>
                   <div className="w-full bg-[var(--color-surface-muted)] h-2 rounded-full overflow-hidden flex">

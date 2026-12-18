@@ -4,10 +4,11 @@ import { Clock, Calendar, CheckCircle2, AlertTriangle, Globe } from "lucide-reac
 
 interface TimezoneLiveClockProps {
   schedule: CampaignSchedule;
+  campaignStatus?: string;
   className?: string;
 }
 
-export function TimezoneLiveClock({ schedule, className = "" }: TimezoneLiveClockProps) {
+export function TimezoneLiveClock({ schedule, campaignStatus, className = "" }: TimezoneLiveClockProps) {
   const [currentTimeStr, setCurrentTimeStr] = useState<string>("");
   const [currentDateStr, setCurrentDateStr] = useState<string>("");
   const [isInsideWindow, setIsInsideWindow] = useState<boolean>(true);
@@ -65,7 +66,7 @@ export function TimezoneLiveClock({ schedule, className = "" }: TimezoneLiveCloc
         const todayInTz = new Intl.DateTimeFormat("en-CA", { timeZone: targetTz, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
         if (schedule.end_date && todayInTz > schedule.end_date) {
           setIsInsideWindow(false);
-          setWindowStatusReason(`Campaign ended on ${schedule.end_date}, no more calls`);
+          setWindowStatusReason("Calling window closed — no further calls can be placed outside the scheduled window.");
           return;
         }
         if (schedule.start_date && todayInTz < schedule.start_date) {
@@ -108,7 +109,11 @@ export function TimezoneLiveClock({ schedule, className = "" }: TimezoneLiveCloc
           setWindowStatusReason(describeOpening(startMins - currentMins, "Opens at", schedule.calling_start_time));
         } else if (currentMins >= endMins) {
           setIsInsideWindow(false);
-          setWindowStatusReason(`Closed at ${schedule.calling_end_time}`);
+          if (campaignStatus === "completed" || campaignStatus === "stopped" || (schedule.end_date && todayInTz >= schedule.end_date)) {
+            setWindowStatusReason("Calling window closed — no further calls can be placed outside the scheduled window.");
+          } else {
+            setWindowStatusReason(`Closed at ${schedule.calling_end_time}`);
+          }
         } else {
           setIsInsideWindow(true);
           setWindowStatusReason(schedule.end_date ? `Active until ${schedule.calling_end_time}, runs through ${schedule.end_date}` : `Active until ${schedule.calling_end_time}`);
@@ -122,9 +127,12 @@ export function TimezoneLiveClock({ schedule, className = "" }: TimezoneLiveCloc
     }
 
     updateClock();
+    if (campaignStatus === "completed" || campaignStatus === "stopped") {
+      return;
+    }
     const timer = setInterval(updateClock, 1000);
     return () => clearInterval(timer);
-  }, [schedule?.timezone, schedule?.calling_start_time, schedule?.calling_end_time, schedule?.calling_days, schedule?.start_date, schedule?.end_date]);
+  }, [schedule?.timezone, schedule?.calling_start_time, schedule?.calling_end_time, schedule?.calling_days, schedule?.start_date, schedule?.end_date, campaignStatus]);
 
   const cleanTzName = (schedule?.timezone || "UTC").replace(/_/g, " ");
 
