@@ -23,6 +23,7 @@ from app.schemas.campaign import (
     CreateCampaignRequest,
     UpdateCampaignRequest,
     ProspectSelectionFilter,
+    RetryRemainingRequest,
 )
 from app.repositories.campaign_repository import (
     CampaignRepository,
@@ -54,6 +55,64 @@ def resolve_campaign_dial_number(
         if not normalized_phone or normalized_phone == f"+1{digits}":
             return f"+91{digits}"
     return normalized_phone or normalize_phone(raw_phone)
+def find_next_calling_window_dt(schedule: CampaignSchedule, target_utc: datetime) -> Optional[datetime]:
+    """
+    Returns the earliest UTC datetime >= target_utc that falls inside a valid calling window
+    for `schedule`, or None if no valid calling window remains (e.g. past end_date or past
+    calling_end_time on a single-day / final-day campaign).
+    """
+    if target_utc.tzinfo is None:
+        target_utc = target_utc.replace(tzinfo=timezone.utc)
+    try:
+        tz = ZoneInfo(schedule.timezone or "UTC")
+        target_tz = target_utc.astimezone(tz)
+        start_parts = [int(p) for p in (schedule.calling_start_time or "09:00").split(":")]
+        end_parts = [int(p) for p in (schedule.calling_end_time or "18:00").split(":")]
+        start_mins = start_parts[0] * 60 + start_parts[1]
+        end_mins = end_parts[0] * 60 + end_parts[1]
+    except Exception:
+        return target_utc
+
+    allowed_days = {d.strip().capitalize() for d in (schedule.calling_days or []) if d and d.strip()}
+    day = target_tz.date()
+    start_date_obj = None
+    if schedule.start_date:
+        try:
+            start_date_obj = datetime.strptime(schedule.start_date, "%Y-%m-%d").date()
+        except ValueError:
+            start_date_obj = None
+
+    if start_date_obj and day < start_date_obj:
+        day = start_date_obj
+        is_first_day_target = False
+    else:
+        is_first_day_target = True
+
+    for offset in range(400):
+        date_str = day.strftime("%Y-%m-%d")
+        if schedule.end_date and date_str > schedule.end_date:
+            return None
+        if allowed_days and day.strftime("%A") not in allowed_days:
+            day += timedelta(days=1)
+            continue
+
+        if offset == 0 and is_first_day_target:
+            cur_mins = target_tz.hour * 60 + target_tz.minute
+            if cur_mins < start_mins:
+                win_start = datetime(day.year, day.month, day.day, start_parts[0], start_parts[1], tzinfo=tz)
+                return win_start.astimezone(timezone.utc)
+            if cur_mins < end_mins:
+                return target_utc
+            # Today's calling window has already closed; check subsequent days
+            day += timedelta(days=1)
+            continue
+
+        win_start = datetime(day.year, day.month, day.day, start_parts[0], start_parts[1], tzinfo=tz)
+        return win_start.astimezone(timezone.utc)
+
+    return None
+
+
 TERMINAL_OUTCOMES = {"connected", "interested", "not_interested", "qualified", "converted", "do_not_contact", "dnc", "invalid", "callback_requested"}
 
 
@@ -215,8 +274,11 @@ class CampaignService:
                 tag_set = {t.lower() for t in filter_spec.tags}
                 selected = [
                     p for p in selected
-                    if (p.group_name and p.group_name.strip().lower() in tag_set)
-                    or any(t.lower() in tag_set for t in (p.tags or []))
+                    if (
+                        p.group_name.strip().lower() in tag_set
+                        if (p.group_name and p.group_name.strip())
+                        else any(t.lower() in tag_set for t in (p.tags or []))
+                    )
                 ]
             if filter_spec.statuses:
                 status_set = {s.lower() for s in filter_spec.statuses}
@@ -422,6 +484,89 @@ class CampaignService:
             pass
         return saved
 
+    async def retry_remaining_contacts(
+        self,
+        ctx: TenantContext,
+        campaign_id: str,
+        payload: RetryRemainingRequest,
+    ) -> Tuple[Campaign, int]:
+        """Re-queues remaining unreached/retryable contacts on the same campaign with a new calling window."""
+        campaign = await self.get_campaign(ctx, campaign_id)
+        if str(getattr(campaign.status, "value", campaign.status)).lower() == "running":
+            raise HTTPException(
+                status_code=400,
+                detail="Campaign is already running. Pause or wait for it to finish before rescheduling remaining contacts."
+            )
+
+        self._validate_schedule(payload.schedule)
+        now = datetime.now(timezone.utc)
+        if find_next_calling_window_dt(payload.schedule, now) is None:
+            raise HTTPException(
+                status_code=400,
+                detail="The selected schedule has no remaining calling window. Please choose a future date or time window."
+            )
+
+        members = await self.member_repo.get_all_by_campaign(campaign_id)
+        retry_statuses = {"unanswered", "queued", "retrying"}
+        if payload.include_failed:
+            retry_statuses.add("failed")
+
+        to_requeue: List[CampaignMember] = []
+        non_connected_retryable = ("no_answer", "not_answer", "not_answered", "unanswered", "busy", "voicemail", "failed", "canceled")
+        for m in members:
+            st = str(getattr(m.status, "value", m.status)).lower()
+            raw_out = (m.last_call_outcome or "").lower().replace("-", "_").replace(" ", "_")
+            is_misclassified_completed = st == "completed" and any(w in raw_out for w in non_connected_retryable)
+            if st in retry_statuses or is_misclassified_completed:
+                m.status = CampaignMemberStatus.QUEUED
+                m.attempts = 0
+                m.next_attempt_at = None
+                m.callback_at = None
+                m.last_error = None
+                m.live_phase = None
+                m.updated_at = now
+                to_requeue.append(m)
+
+        if not to_requeue:
+            raise HTTPException(
+                status_code=400,
+                detail="No remaining unreached contacts to retry. All contacts are already completed or DNC-blocked."
+            )
+
+        await self.member_repo.save_bulk(to_requeue)
+
+        campaign.schedule = payload.schedule
+        campaign.completed_at = None
+        campaign.stopped_at = None
+        campaign.failure_reason = None
+        campaign.updated_at = now
+        campaign.updated_by = ctx.email or ctx.user_id
+
+        from app.services.campaign_dialer import campaign_dialer_engine
+        in_window, _ = campaign_dialer_engine.is_inside_calling_window(campaign, now)
+        campaign.status = CampaignStatus.RUNNING if in_window else CampaignStatus.SCHEDULED
+
+        saved = await self.campaign_repo.save(campaign)
+        await self.recalculate_campaign_stats(campaign_id)
+        saved = await self.get_campaign(ctx, campaign_id)
+
+        await self.event_repo.log_event(
+            organization_id=ctx.organization_id,
+            campaign_id=campaign_id,
+            event_type=CampaignEventType.RESUMED,
+            message=f"Re-queued {len(to_requeue)} remaining contact(s) with updated calling window ({payload.schedule.calling_start_time}-{payload.schedule.calling_end_time} {payload.schedule.timezone}).",
+            details={"requeued_count": len(to_requeue), "status": str(getattr(saved.status, "value", saved.status))}
+        )
+
+        try:
+            campaign_dialer_engine.notify_schedule_changed()
+            if saved.status == CampaignStatus.RUNNING:
+                asyncio.create_task(campaign_dialer_engine.process_campaign(saved))
+        except Exception as de:
+            logger.warning(f"Failed to notify dialer engine on retry_remaining: {de}")
+
+        return saved, len(to_requeue)
+
     async def delete_campaign(self, ctx: TenantContext, campaign_id: str) -> bool:
         campaign = await self.get_campaign(ctx, campaign_id)
         if campaign.status == CampaignStatus.RUNNING:
@@ -510,6 +655,89 @@ class CampaignService:
             pass
         return saved
 
+    async def retry_remaining_contacts(
+        self,
+        ctx: TenantContext,
+        campaign_id: str,
+        payload: RetryRemainingRequest,
+    ) -> Tuple[Campaign, int]:
+        """Re-queues remaining unreached/retryable contacts on the same campaign with a new calling window."""
+        campaign = await self.get_campaign(ctx, campaign_id)
+        if str(getattr(campaign.status, "value", campaign.status)).lower() == "running":
+            raise HTTPException(
+                status_code=400,
+                detail="Campaign is already running. Pause or wait for it to finish before rescheduling remaining contacts."
+            )
+
+        self._validate_schedule(payload.schedule)
+        now = datetime.now(timezone.utc)
+        if find_next_calling_window_dt(payload.schedule, now) is None:
+            raise HTTPException(
+                status_code=400,
+                detail="The selected schedule has no remaining calling window. Please choose a future date or time window."
+            )
+
+        members = await self.member_repo.get_all_by_campaign(campaign_id)
+        retry_statuses = {"unanswered", "queued", "retrying"}
+        if payload.include_failed:
+            retry_statuses.add("failed")
+
+        to_requeue: List[CampaignMember] = []
+        non_connected_retryable = ("no_answer", "not_answer", "not_answered", "unanswered", "busy", "voicemail", "failed", "canceled")
+        for m in members:
+            st = str(getattr(m.status, "value", m.status)).lower()
+            raw_out = (m.last_call_outcome or "").lower().replace("-", "_").replace(" ", "_")
+            is_misclassified_completed = st == "completed" and any(w in raw_out for w in non_connected_retryable)
+            if st in retry_statuses or is_misclassified_completed:
+                m.status = CampaignMemberStatus.QUEUED
+                m.attempts = 0
+                m.next_attempt_at = None
+                m.callback_at = None
+                m.last_error = None
+                m.live_phase = None
+                m.updated_at = now
+                to_requeue.append(m)
+
+        if not to_requeue:
+            raise HTTPException(
+                status_code=400,
+                detail="No remaining unreached contacts to retry. All contacts are already completed or DNC-blocked."
+            )
+
+        await self.member_repo.save_bulk(to_requeue)
+
+        campaign.schedule = payload.schedule
+        campaign.completed_at = None
+        campaign.stopped_at = None
+        campaign.failure_reason = None
+        campaign.updated_at = now
+        campaign.updated_by = ctx.email or ctx.user_id
+
+        from app.services.campaign_dialer import campaign_dialer_engine
+        in_window, _ = campaign_dialer_engine.is_inside_calling_window(campaign, now)
+        campaign.status = CampaignStatus.RUNNING if in_window else CampaignStatus.SCHEDULED
+
+        saved = await self.campaign_repo.save(campaign)
+        await self.recalculate_campaign_stats(campaign_id)
+        saved = await self.get_campaign(ctx, campaign_id)
+
+        await self.event_repo.log_event(
+            organization_id=ctx.organization_id,
+            campaign_id=campaign_id,
+            event_type=CampaignEventType.RESUMED,
+            message=f"Re-queued {len(to_requeue)} remaining contact(s) with updated calling window ({payload.schedule.calling_start_time}-{payload.schedule.calling_end_time} {payload.schedule.timezone}).",
+            details={"requeued_count": len(to_requeue), "status": str(getattr(saved.status, "value", saved.status))}
+        )
+
+        try:
+            campaign_dialer_engine.notify_schedule_changed()
+            if saved.status == CampaignStatus.RUNNING:
+                asyncio.create_task(campaign_dialer_engine.process_campaign(saved))
+        except Exception as de:
+            logger.warning(f"Failed to notify dialer engine on retry_remaining: {de}")
+
+        return saved, len(to_requeue)
+
     async def resume_campaign(self, ctx: TenantContext, campaign_id: str) -> Campaign:
         campaign = await self.get_campaign(ctx, campaign_id)
         self._validate_state_transition(campaign.status, CampaignStatus.RUNNING)
@@ -555,6 +783,89 @@ class CampaignService:
         except Exception:
             pass
         return saved
+
+    async def retry_remaining_contacts(
+        self,
+        ctx: TenantContext,
+        campaign_id: str,
+        payload: RetryRemainingRequest,
+    ) -> Tuple[Campaign, int]:
+        """Re-queues remaining unreached/retryable contacts on the same campaign with a new calling window."""
+        campaign = await self.get_campaign(ctx, campaign_id)
+        if str(getattr(campaign.status, "value", campaign.status)).lower() == "running":
+            raise HTTPException(
+                status_code=400,
+                detail="Campaign is already running. Pause or wait for it to finish before rescheduling remaining contacts."
+            )
+
+        self._validate_schedule(payload.schedule)
+        now = datetime.now(timezone.utc)
+        if find_next_calling_window_dt(payload.schedule, now) is None:
+            raise HTTPException(
+                status_code=400,
+                detail="The selected schedule has no remaining calling window. Please choose a future date or time window."
+            )
+
+        members = await self.member_repo.get_all_by_campaign(campaign_id)
+        retry_statuses = {"unanswered", "queued", "retrying"}
+        if payload.include_failed:
+            retry_statuses.add("failed")
+
+        to_requeue: List[CampaignMember] = []
+        non_connected_retryable = ("no_answer", "not_answer", "not_answered", "unanswered", "busy", "voicemail", "failed", "canceled")
+        for m in members:
+            st = str(getattr(m.status, "value", m.status)).lower()
+            raw_out = (m.last_call_outcome or "").lower().replace("-", "_").replace(" ", "_")
+            is_misclassified_completed = st == "completed" and any(w in raw_out for w in non_connected_retryable)
+            if st in retry_statuses or is_misclassified_completed:
+                m.status = CampaignMemberStatus.QUEUED
+                m.attempts = 0
+                m.next_attempt_at = None
+                m.callback_at = None
+                m.last_error = None
+                m.live_phase = None
+                m.updated_at = now
+                to_requeue.append(m)
+
+        if not to_requeue:
+            raise HTTPException(
+                status_code=400,
+                detail="No remaining unreached contacts to retry. All contacts are already completed or DNC-blocked."
+            )
+
+        await self.member_repo.save_bulk(to_requeue)
+
+        campaign.schedule = payload.schedule
+        campaign.completed_at = None
+        campaign.stopped_at = None
+        campaign.failure_reason = None
+        campaign.updated_at = now
+        campaign.updated_by = ctx.email or ctx.user_id
+
+        from app.services.campaign_dialer import campaign_dialer_engine
+        in_window, _ = campaign_dialer_engine.is_inside_calling_window(campaign, now)
+        campaign.status = CampaignStatus.RUNNING if in_window else CampaignStatus.SCHEDULED
+
+        saved = await self.campaign_repo.save(campaign)
+        await self.recalculate_campaign_stats(campaign_id)
+        saved = await self.get_campaign(ctx, campaign_id)
+
+        await self.event_repo.log_event(
+            organization_id=ctx.organization_id,
+            campaign_id=campaign_id,
+            event_type=CampaignEventType.RESUMED,
+            message=f"Re-queued {len(to_requeue)} remaining contact(s) with updated calling window ({payload.schedule.calling_start_time}-{payload.schedule.calling_end_time} {payload.schedule.timezone}).",
+            details={"requeued_count": len(to_requeue), "status": str(getattr(saved.status, "value", saved.status))}
+        )
+
+        try:
+            campaign_dialer_engine.notify_schedule_changed()
+            if saved.status == CampaignStatus.RUNNING:
+                asyncio.create_task(campaign_dialer_engine.process_campaign(saved))
+        except Exception as de:
+            logger.warning(f"Failed to notify dialer engine on retry_remaining: {de}")
+
+        return saved, len(to_requeue)
 
     # -------------------------------------------------------------
     # Campaign Members & Queue
@@ -663,7 +974,7 @@ class CampaignService:
 
         # Auto-sync rich outcome and true call ID from call records. Only members whose stored outcome
         # can still be improved are looked up (concurrently), and only changed members are saved.
-        weak_outcomes = ["no_answer", "no answer", "failed", "unanswered", "completed", ""]
+        weak_outcomes = ["no_answer", "no answer", "failed", "unanswered", "completed", "connected", ""]
         org_id = campaign.organization_id if campaign else "global"
         fallback_calls: Optional[List[Any]] = None
         fallback_lock = asyncio.Lock()
@@ -715,8 +1026,38 @@ class CampaignService:
             except Exception:
                 pass
 
+        terminal_status_count = 0
         for m in members:
             st = str(getattr(m.status, "value", m.status)).lower()
+            raw_outcome = (m.last_call_outcome or "").lower().replace("-", "_").replace(" ", "_")
+            non_connected_outcomes = (
+                "no_answer", "not_answer", "not_answered", "unanswered",
+                "busy", "voicemail", "failed", "canceled",
+                "dnc", "do_not_contact", "do_not_call", "invalid", "invalid_number",
+            )
+            is_explicit_non_connected = any(w in raw_outcome for w in non_connected_outcomes)
+            has_connected = (not is_explicit_non_connected) and bool(
+                (m.last_call_duration and m.last_call_duration > 0)
+                or ("connected" in raw_outcome)
+                or ("callback" in raw_outcome)
+                or ("follow_up" in raw_outcome)
+                or ("asked_details" in raw_outcome)
+                or ("information_requested" in raw_outcome)
+                or ("transferred" in raw_outcome)
+                or ("minimal_engagement" in raw_outcome)
+                or ("not_interested" in raw_outcome)
+                or (raw_outcome in ["interested", "warm_interested", "highly_interested", "qualified", "converted", "completed"])
+            )
+
+            # A voicemail / no-answer / busy / failed call must not be counted as "completed"
+            if st == "completed" and is_explicit_non_connected:
+                if any(w in raw_outcome for w in ["dnc", "do_not_contact", "do_not_call"]):
+                    st = "skipped_dnc"
+                elif any(w in raw_outcome for w in ["failed", "canceled", "invalid"]):
+                    st = "failed"
+                else:
+                    st = "unanswered"
+
             if st == "queued":
                 stats.queued += 1
             elif st == "calling":
@@ -725,17 +1066,18 @@ class CampaignService:
                 stats.retrying += 1
             elif st == "unanswered":
                 stats.unanswered += 1
+                terminal_status_count += 1
             elif st == "completed":
                 stats.completed += 1
+                terminal_status_count += 1
             elif st in ["failed", "skipped_invalid"]:
                 stats.failed += 1
+                terminal_status_count += 1
             elif st == "skipped_dnc":
                 stats.dnc += 1
+                terminal_status_count += 1
 
             # Outcome tallies
-            raw_outcome = (m.last_call_outcome or "").lower().replace("-", "_").replace(" ", "_")
-            has_connected = bool((m.last_call_duration and m.last_call_duration > 0) or ("connected" in raw_outcome) or (raw_outcome in ["interested", "warm_interested", "highly_interested", "qualified", "converted", "follow_up_required", "information_requested", "completed"]))
-
             if has_connected:
                 stats.connected += 1
             elif any(w in raw_outcome for w in ["no_answer", "not_answer", "not_answered", "unanswered"]):
@@ -744,40 +1086,40 @@ class CampaignService:
                 stats.busy += 1
             elif "voicemail" in raw_outcome:
                 stats.voicemail += 1
+            elif st not in ["failed", "skipped_invalid"] and any(w in raw_outcome for w in ["failed", "canceled", "invalid"]):
+                stats.failed += 1
 
-            # Positive interest funnel metrics
-            is_positive_interest = False
+            # Positive interest funnel metrics (callbacks, follow-ups, and info requests have their own counters
+            # and must not inflate stats.interested).
+            is_interested_lead = False
             if "callback" in raw_outcome:
                 stats.callbacks += 1
-                is_positive_interest = True
             if "warm_interested" in raw_outcome:
                 stats.warm_interested += 1
-                is_positive_interest = True
+                is_interested_lead = True
             elif "highly_interested" in raw_outcome:
                 stats.highly_interested += 1
-                is_positive_interest = True
+                is_interested_lead = True
             elif "interested" in raw_outcome and "not" not in raw_outcome:
-                is_positive_interest = True
+                is_interested_lead = True
 
             if "qualified" in raw_outcome:
                 stats.qualified += 1
-                is_positive_interest = True
+                is_interested_lead = True
             if "converted" in raw_outcome:
                 stats.converted += 1
-                is_positive_interest = True
+                is_interested_lead = True
             if "follow_up" in raw_outcome:
                 stats.follow_up_required += 1
-                is_positive_interest = True
-            if "information_requested" in raw_outcome:
+            if "information_requested" in raw_outcome or "asked_details" in raw_outcome:
                 stats.information_requested += 1
-                is_positive_interest = True
 
-            if is_positive_interest:
+            if is_interested_lead:
                 stats.interested += 1
 
             if "not_interested" in raw_outcome:
                 stats.not_interested += 1
-            if raw_outcome in ["dnc", "do_not_contact"]:
+            if st != "skipped_dnc" and raw_outcome in ["dnc", "do_not_contact", "do_not_call"]:
                 stats.dnc += 1
 
             if m.last_call_duration and m.last_call_duration > 0:
@@ -785,8 +1127,7 @@ class CampaignService:
                 call_count_with_duration += 1
 
         if stats.total_prospects > 0:
-            terminal_count = stats.completed + stats.unanswered + stats.failed + stats.dnc
-            stats.completion_rate = round((terminal_count / stats.total_prospects) * 100.0, 1)
+            stats.completion_rate = round((terminal_status_count / stats.total_prospects) * 100.0, 1)
             stats.connection_rate = round((stats.connected / stats.total_prospects) * 100.0, 1)
 
         if call_count_with_duration > 0:
@@ -863,8 +1204,9 @@ class CampaignService:
 
         # Check if outcome is terminal vs retryable
         norm_outcome = clean_outcome.replace("-", "_").replace(" ", "_")
+        retryable_outcome = any(r in norm_outcome for r in ("voicemail", "no_answer", "not_answer", "not_answered", "unanswered", "busy", "failed", "canceled"))
         is_terminal = any(term in norm_outcome for term in ["connected", "interested", "not_interested", "qualified", "converted", "dnc", "do_not_contact", "invalid", "completed", "follow_up"])
-        if is_success:
+        if is_success and not retryable_outcome:
             is_terminal = True
 
         if is_terminal or member.attempts >= max_attempts:
@@ -889,17 +1231,35 @@ class CampaignService:
                 details={"member_id": member.id, "call_id": call_id, "duration": duration, "attempts": member.attempts}
             )
         else:
-            # Schedule Retry
-            member.status = CampaignMemberStatus.RETRYING
+            # Schedule Retry only if another calling window exists before the campaign schedule ends
             effective_delay = max(1, retry_delay) if retry_delay > 0 else 15
-            member.next_attempt_at = now + timedelta(minutes=effective_delay)
-            await self.event_repo.log_event(
-                organization_id=campaign.organization_id,
-                campaign_id=campaign_id,
-                event_type=CampaignEventType.RETRY_SCHEDULED,
-                message=f"Call to {member.prospect_name} ({member.phone_number}) resulted in '{member.last_call_outcome}'. Retry attempt #{member.attempts + 1} scheduled for {member.next_attempt_at.strftime('%Y-%m-%d %H:%M:%S UTC')}.",
-                details={"member_id": member.id, "next_attempt_at": member.next_attempt_at.isoformat(), "attempts": member.attempts}
-            )
+            proposed_next = now + timedelta(minutes=effective_delay)
+            valid_next = find_next_calling_window_dt(campaign.schedule, proposed_next)
+
+            if valid_next is None:
+                if any(k in norm_outcome for k in ["busy", "no_answer", "canceled", "unanswered", "voicemail"]):
+                    member.status = CampaignMemberStatus.UNANSWERED
+                else:
+                    member.status = CampaignMemberStatus.FAILED
+                member.next_attempt_at = None
+                member.last_error = "Calling window closed — no further calls can be placed outside the scheduled window."
+                await self.event_repo.log_event(
+                    organization_id=campaign.organization_id,
+                    campaign_id=campaign_id,
+                    event_type=CampaignEventType.CALL_COMPLETED,
+                    message=f"Call to {member.prospect_name} ({member.phone_number}) ended with '{member.last_call_outcome}'. Retry skipped: calling window closed with no remaining windows.",
+                    details={"member_id": member.id, "call_id": call_id, "duration": duration, "attempts": member.attempts, "reason": "outside_calling_window"}
+                )
+            else:
+                member.status = CampaignMemberStatus.RETRYING
+                member.next_attempt_at = proposed_next
+                await self.event_repo.log_event(
+                    organization_id=campaign.organization_id,
+                    campaign_id=campaign_id,
+                    event_type=CampaignEventType.RETRY_SCHEDULED,
+                    message=f"Call to {member.prospect_name} ({member.phone_number}) resulted in '{member.last_call_outcome}'. Retry attempt #{member.attempts + 1} scheduled for {member.next_attempt_at.strftime('%Y-%m-%d %H:%M:%S UTC')}.",
+                    details={"member_id": member.id, "next_attempt_at": member.next_attempt_at.isoformat(), "attempts": member.attempts}
+                )
 
         await self.member_repo.save(member)
         await self.recalculate_campaign_stats(campaign_id)
@@ -910,28 +1270,26 @@ class CampaignService:
         one of the campaign's retry attempts (a call-back is a promise, not a failed attempt)."""
         if callback_at.tzinfo is None:
             callback_at = callback_at.replace(tzinfo=timezone.utc)
-        end_date = campaign.schedule.end_date
-        if end_date:
+        if find_next_calling_window_dt(campaign.schedule, callback_at) is None:
+            # No valid calling window remains for the requested callback time
             try:
                 callback_day = callback_at.astimezone(ZoneInfo(campaign.schedule.timezone or "UTC")).strftime("%Y-%m-%d")
             except Exception:
                 callback_day = callback_at.strftime("%Y-%m-%d")
-            if callback_day > end_date:
-                # The campaign stops calling after its end date, so a later call-back is recorded but not scheduled
-                member.last_call_outcome = "callback_requested"
-                member.status = CampaignMemberStatus.COMPLETED
-                member.next_attempt_at = None
-                member.callback_at = None
-                await self.member_repo.save(member)
-                await self.event_repo.log_event(
-                    organization_id=campaign.organization_id,
-                    campaign_id=campaign.id,
-                    event_type=CampaignEventType.CALL_COMPLETED,
-                    message=f"{member.prospect_name} asked to be called back on {callback_day}, after the campaign end date ({end_date}). The call-back was not scheduled.",
-                    details={"member_id": member.id, "call_id": call_id, "callback_at": callback_at.isoformat(), "reason": "callback_after_end_date"}
-                )
-                await self.recalculate_campaign_stats(campaign.id)
-                return member
+            member.last_call_outcome = "callback_requested"
+            member.status = CampaignMemberStatus.COMPLETED
+            member.next_attempt_at = None
+            member.callback_at = None
+            await self.member_repo.save(member)
+            await self.event_repo.log_event(
+                organization_id=campaign.organization_id,
+                campaign_id=campaign.id,
+                event_type=CampaignEventType.CALL_COMPLETED,
+                message=f"{member.prospect_name} asked to be called back on {callback_day}, outside the remaining calling window. The call-back was not scheduled.",
+                details={"member_id": member.id, "call_id": call_id, "callback_at": callback_at.isoformat(), "reason": "callback_outside_calling_window"}
+            )
+            await self.recalculate_campaign_stats(campaign.id)
+            return member
         member.last_call_outcome = "callback_requested"
         member.status = CampaignMemberStatus.RETRYING
         member.next_attempt_at = callback_at
@@ -1007,11 +1365,38 @@ class CampaignService:
         filtered = []
         for c in campaign_calls:
             if status and status != "all":
-                if (c.status or "").lower() != status.lower():
+                c_status = (c.status or "").lower().replace("-", "_").replace(" ", "_")
+                target_status = status.lower().replace("-", "_").replace(" ", "_")
+                if c_status != target_status:
                     continue
             if outcome and outcome != "all":
-                c_out = (c.business_outcome or c.outcome or "").lower()
-                if outcome.lower() not in c_out:
+                c_out = (c.business_outcome or c.outcome or "").lower().replace("-", "_").replace(" ", "_")
+                target_out = outcome.lower().replace("-", "_").replace(" ", "_")
+                if target_out == "interested":
+                    if not (c_out in ("interested", "warm_interested", "highly_interested", "qualified", "converted")):
+                        continue
+                elif target_out == "callback":
+                    if "callback" not in c_out:
+                        continue
+                elif target_out == "asked_details":
+                    if c_out not in ("asked_details", "information_requested") and "asked" not in c_out and "info" not in c_out:
+                        continue
+                elif target_out == "follow_up":
+                    if "follow_up" not in c_out and "followup" not in c_out:
+                        continue
+                elif target_out == "not_interested":
+                    if "not_interested" not in c_out:
+                        continue
+                elif target_out == "dnc":
+                    if c_out not in ("dnc", "do_not_call", "do_not_contact"):
+                        continue
+                elif target_out == "no_answer":
+                    if c_out not in ("no_answer", "not_answer", "not_answered", "unanswered"):
+                        continue
+                elif target_out == "busy":
+                    if "busy" not in c_out and "voicemail" not in c_out:
+                        continue
+                elif target_out not in c_out:
                     continue
             if search and search.strip():
                 query = search.strip().lower()

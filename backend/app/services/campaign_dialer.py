@@ -293,12 +293,30 @@ class CampaignDialerEngine:
         return True, f"no calling day remains up to the end date {sched.end_date}"
 
     async def _end_campaign_by_schedule(self, campaign: Campaign, reason: str):
-        """Closes a campaign whose end date has been reached; contacts that were never reached stay as they are."""
+        """Closes a campaign whose end date / final calling window has been reached and finalizes pending retries."""
         members = await self.member_repo.get_all_by_campaign(campaign.id)
         not_called = sum(1 for m in members if str(getattr(m.status, "value", m.status)).lower() in ("queued", "retrying"))
+        now = datetime.now(timezone.utc)
+        finalized = []
+        for m in members:
+            if str(getattr(m.status, "value", m.status)).lower() == "retrying":
+                raw_out = (m.last_call_outcome or "").lower().replace("-", "_").replace(" ", "_")
+                if "callback" in raw_out:
+                    m.status = CampaignMemberStatus.COMPLETED
+                elif any(k in raw_out for k in ("busy", "no_answer", "not_answer", "unanswered", "voicemail", "canceled")):
+                    m.status = CampaignMemberStatus.UNANSWERED
+                else:
+                    m.status = CampaignMemberStatus.FAILED
+                m.next_attempt_at = None
+                m.callback_at = None
+                m.last_error = "Calling window closed — no further calls can be placed outside the scheduled window."
+                m.updated_at = now
+                finalized.append(m)
+        if finalized:
+            await self.member_repo.save_bulk(finalized)
         campaign.status = CampaignStatus.COMPLETED
-        campaign.completed_at = datetime.now(timezone.utc)
-        campaign.updated_at = campaign.completed_at
+        campaign.completed_at = now
+        campaign.updated_at = now
         await self.campaign_repo.save(campaign)
         await self.event_repo.log_event(
             organization_id=campaign.organization_id,

@@ -204,8 +204,11 @@ class ProspectRepository:
                 gn = group_name.strip().lower()
                 filtered = [
                     p for p in filtered
-                    if (p.group_name or "").lower() == gn
-                    or any(gn == (t or "").lower() for t in (p.tags or []))
+                    if (
+                        (p.group_name or "").strip().lower() == gn
+                        if (p.group_name and p.group_name.strip())
+                        else any(gn == (t or "").strip().lower() for t in (p.tags or []))
+                    )
                 ]
 
             if source and source.strip() and source.lower() != "all":
@@ -418,9 +421,10 @@ class ProspectRepository:
                 if p.organization_id == organization_id:
                     if p.group_name and p.group_name.strip():
                         groups_set.add(p.group_name.strip())
-                    for t in (p.tags or []):
-                        if t and str(t).strip():
-                            groups_set.add(str(t).strip())
+                    else:
+                        for t in (p.tags or []):
+                            if t and str(t).strip():
+                                groups_set.add(str(t).strip())
 
             if container:
                 query = "SELECT c.group_name, c.tags FROM c WHERE c.organization_id = @organization_id"
@@ -431,11 +435,12 @@ class ProspectRepository:
                         gn = item.get("group_name")
                         if gn and str(gn).strip():
                             groups_set.add(str(gn).strip())
-                        tags = item.get("tags") or []
-                        if isinstance(tags, list):
-                            for t in tags:
-                                if t and str(t).strip():
-                                    groups_set.add(str(t).strip())
+                        else:
+                            tags = item.get("tags") or []
+                            if isinstance(tags, list):
+                                for t in tags:
+                                    if t and str(t).strip():
+                                        groups_set.add(str(t).strip())
                 except Exception as e:
                     print(f"[ProspectRepository Error] list_distinct_groups: {e}")
 
@@ -467,6 +472,9 @@ class ProspectRepository:
                         pass
 
                 if p and p.organization_id == organization_id:
+                    old_group = (p.group_name or "").strip().lower()
+                    if old_group and p.tags:
+                        p.tags = [t for t in p.tags if (t or "").strip().lower() != old_group]
                     p.group_name = clean_group
                     p.updated_at = now
                     p.updated_by = updated_by
