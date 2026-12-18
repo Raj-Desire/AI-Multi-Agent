@@ -63,7 +63,7 @@ async def get_theme_asset(organization_id: str, asset_key: str):
         "Cache-Control": "public, max-age=31536000, immutable",
         "X-Content-Type-Options": "nosniff",
         # Even if an image carries script (SVG), opening it directly runs it in a sandbox with no network or storage.
-        "Content-Security-Policy": "default-src 'none'; sandbox",
+        "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'; sandbox",
     })
 
 

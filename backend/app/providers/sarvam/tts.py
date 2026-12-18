@@ -28,6 +28,7 @@ class SarvamStreamingTTS:
         language: str = "gu-IN",
         model: str = "bulbul:v4-flash",
         pace: float = 1.0,
+        temperature: Optional[float] = None,
         transport: Optional[httpx.AsyncBaseTransport] = None,
         chunk_ms: int = 40,
         timeout_s: float = IDLE_TIMEOUT_S,
@@ -38,6 +39,7 @@ class SarvamStreamingTTS:
         self._language = language
         self._model = model
         self._pace = pace
+        self._temperature = temperature  # expressiveness: higher = more varied tone; None keeps the service default
         self._transport = transport
         self._chunk_bytes = max(1, chunk_ms * _BYTES_PER_MS)
         self._timeout_s = timeout_s
@@ -59,7 +61,7 @@ class SarvamStreamingTTS:
         return self._client
 
     def _body(self, text: str) -> dict:
-        return {
+        body = {
             "text": text,
             "target_language_code": self._language,
             "speaker": self._voice,
@@ -68,6 +70,9 @@ class SarvamStreamingTTS:
             "speech_sample_rate": 8000,
             "output_audio_codec": "mulaw",
         }
+        if self._temperature is not None:
+            body["temperature"] = self._temperature
+        return body
 
     async def cancel(self, context_id: str) -> None:
         self._cancelled.add(context_id)

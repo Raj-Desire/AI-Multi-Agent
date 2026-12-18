@@ -1,5 +1,6 @@
 """Builds the pipeline parts (speech-to-text, voice, language model) for an organization whose stack uses the Indic
 provider. Each builder returns None when that part is on its default, so the caller keeps its existing code path."""
+import os
 from typing import Any, Awaitable, Callable, Optional
 
 from app.providers.pipeline.tts_cache import wrap_with_line_cache
@@ -32,6 +33,15 @@ def build_stt(profile: Any, agent: Any, *, on_transcript, on_speech_started, on_
     )
 
 
+def _tts_temperature() -> Optional[float]:
+    """Voice expressiveness from INDIC_TTS_TEMPERATURE (0.01 to 2.0); unset keeps the service default."""
+    try:
+        value = float(os.getenv("INDIC_TTS_TEMPERATURE", ""))
+    except ValueError:
+        return None
+    return value if 0.01 <= value <= 2.0 else None
+
+
 def build_tts(profile: Any, agent: Any, key_fingerprint: Callable[[Optional[str]], str]) -> Optional[Any]:
     if not indic_active(profile) or profile.stack.tts.provider != "sarvam":
         return None
@@ -48,7 +58,7 @@ def build_tts(profile: Any, agent: Any, key_fingerprint: Callable[[Optional[str]
     speed = getattr(agent.speak.provider, "speed", None)
     pace = float(speed) if isinstance(speed, (int, float)) and 0.5 <= float(speed) <= 2.0 else 1.0
     return wrap_with_line_cache(
-        SarvamStreamingTTS(key, voice=voice_id, language=language, model=model, pace=pace),
+        SarvamStreamingTTS(key, voice=voice_id, language=language, model=model, pace=pace, temperature=_tts_temperature()),
         scope=key_fingerprint(key), voice_id=voice_id, model_id=model, language=language,
     )
 

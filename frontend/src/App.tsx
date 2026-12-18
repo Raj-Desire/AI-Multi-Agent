@@ -10,6 +10,7 @@ import {
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { ThemeProvider, useTheme } from "./context/ThemeContext";
 import { LoginPage } from "./components/LoginPage";
+import { TermsModal } from "./components/TermsModal";
 import { AdminPanel } from "./components/AdminPanel";
 import { SuperAdminPanel } from "./components/SuperAdminPanel";
 import { DashboardView } from "./components/DashboardView";
@@ -121,6 +122,7 @@ function MainContent() {
   // If a non-superadmin user visits a URL with an orgId that does NOT match their authorized organization,
   // or visits a legacy flat route (e.g. /campaigns), automatically redirect to their authorized scoped workspace.
   useEffect(() => {
+    if (location.pathname === "/terms") return;
     if (user && !isSuperAdmin) {
       if (urlOrgId && urlOrgId !== user.organization_id) {
         toast.error("Access restricted: Redirected to your authorized organization workspace.");
@@ -148,6 +150,16 @@ function MainContent() {
       navigate(targetRoute);
     }
   };
+
+  // Public legal route accessible before and after sign-in
+  if (location.pathname === "/terms") {
+    return (
+      <>
+        <LoginPage />
+        <TermsModal isOpen onClose={() => navigate("/")} />
+      </>
+    );
+  }
 
   // When verifying auth session
   if (isAuthLoading) {

@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { TermsModal } from "../TermsModal";
 import { useAuth } from "../../context/AuthContext";
 import { useTheme } from "../../context/ThemeContext";
 import { Button } from "../ui/Button";
@@ -11,6 +12,7 @@ export const LoginForm: React.FC<{ onForgotPassword?: () => void }> = ({ onForgo
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [showTerms, setShowTerms] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -221,10 +223,18 @@ export const LoginForm: React.FC<{ onForgotPassword?: () => void }> = ({ onForgo
           </div>
 
           <p className="lf-rise mt-6 text-center text-xs text-slate-400" style={{ animationDelay: ".7s" }}>
-            Need access? Contact your administrator.
+            Need access? Contact your administrator.{" "}
+            <button
+              type="button"
+              onClick={() => setShowTerms(true)}
+              className="text-slate-500 hover:text-[var(--color-primary)] underline underline-offset-2 cursor-pointer"
+            >
+              Terms &amp; Conditions
+            </button>
           </p>
         </div>
       </div>
+      <TermsModal isOpen={showTerms} onClose={() => setShowTerms(false)} />
     </div>
   );
 };

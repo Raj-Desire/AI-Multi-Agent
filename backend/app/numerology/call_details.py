@@ -1,6 +1,6 @@
 """What the numerology agent worked out on a call, for the people who follow the lead up afterwards.
 
-The agent never names the weak Grahas to the caller in the first reading, so this is where the team sees them: the date of
+The team sees here every missing Graha the agent told the caller: the date of
 birth the caller confirmed and the Grahas that are missing for it, shown on the lead's AI Call Analysis.
 """
 
@@ -29,7 +29,7 @@ def build(state: Dict[str, Any]) -> List[Dict[str, str]]:
     if result is not None:
         names = [f"{knowledge.graha_name(n)} ({_ENGLISH[n]})" for n in result.missing]
         details.append({
-            "label": "Missing Grahas (not named to the caller)",
+            "label": "Missing Grahas (all told to the caller)",
             "value": ", ".join(names) if names else "None: every number is present",
         })
     return details

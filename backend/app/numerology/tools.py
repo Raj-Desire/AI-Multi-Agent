@@ -149,7 +149,7 @@ def run_calculate(raw_args: Any, state: Dict[str, Any], named: bool = False) -> 
     return json.dumps(out, ensure_ascii=False)
 
 
-MAX_NAMED_GRAHAS = 3
+MAX_NAMED_GRAHAS = 9  # every missing Graha is told to the caller: never skip one
 
 
 _LEAD = re.compile(r"^તમારી જન્મતારીખમાં\s+(\S+)\s+ગ્રહનું સંતુલન નબળું હોવાથી\s+")
@@ -167,7 +167,7 @@ def _intro(names: list) -> str:
 
 
 def _named_reading(result: Any, state: Dict[str, Any]) -> Dict[str, Any]:
-    """Up to 3 weak Grahas, each as ONE complete sentence of the client's own text (the sentence that names the Graha
+    """Every weak Graha (never skipped), each as ONE complete sentence of the client's own text (the sentence that names the Graha
     and what it weakens). The rest of that Graha's text is kept for when the caller asks about it (run_get_traits).
 
     Only these sentences are handed over (no loose one-line notes), so the model has nothing else to speak from.
